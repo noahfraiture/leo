@@ -6,7 +6,6 @@ use std::{
 };
 
 use backend::{
-    profiles::MonitoringProfile,
     recording::{RecorderEvent, RecorderHandle, RecorderStatus, RecordingCamera},
     session::{
         OperatorAction, SessionCamera, SessionCatalog, SessionController, StoredSession,
@@ -22,7 +21,6 @@ use crate::settings::{CameraSettings, Settings};
 pub struct CameraState {
     pub config: CameraSettings,
     pub participating: bool,
-    pub active_monitoring_profile_id: u32,
     pub recorder_status: RecorderStatus,
 }
 
@@ -57,7 +55,6 @@ pub struct StartSessionRequest {
     pub events_path: PathBuf,
     pub recording_cameras: Vec<RecordingCamera>,
     pub session_cameras: Vec<SessionCamera>,
-    pub monitoring_profiles: Vec<MonitoringProfile>,
     pub metadata_error: Option<String>,
     pub recorder: RecorderHandle,
 }
@@ -100,8 +97,7 @@ pub struct OperatorState {
     /// A closed recorder runtime cannot accept another session until the app restarts.
     pub recorder_error: Option<String>,
     pub session_root: PathBuf,
-    pub monitoring_profiles: Vec<MonitoringProfile>,
-    pub monitoring_config_error: Option<String>,
+    pub participation_config_error: Option<String>,
     recorder: RecorderHandle,
 }
 
@@ -112,17 +108,12 @@ impl OperatorState {
         session_root: PathBuf,
         recorder: RecorderHandle,
     ) -> Result<Self, Error> {
-        let monitoring_config_error = settings
-            .validate_monitoring()
-            .err()
-            .map(|error| error.to_string());
         let cameras = settings.cameras;
         let selected_camera_id = cameras.first().map(|camera| camera.id);
         let cameras = cameras
             .into_iter()
             .map(|config| CameraState {
                 participating: config.initially_included_in_analysis,
-                active_monitoring_profile_id: config.initial_monitoring_profile_id,
                 config,
                 recorder_status: RecorderStatus::Stopped,
             })
@@ -141,8 +132,7 @@ impl OperatorState {
             metadata_error: None,
             recorder_error: None,
             session_root,
-            monitoring_profiles: settings.monitoring_profiles,
-            monitoring_config_error,
+            participation_config_error: None,
             recorder,
         };
         if let Err(error) = operator.refresh_sessions() {
@@ -214,7 +204,6 @@ impl OperatorState {
                 id: camera.config.id,
                 name: camera.config.name.clone(),
                 enabled: camera.participating,
-                initial_monitoring_profile_id: camera.active_monitoring_profile_id,
             })
             .collect();
         for camera in &mut self.cameras {
@@ -236,8 +225,7 @@ impl OperatorState {
             directory,
             recording_cameras,
             session_cameras,
-            monitoring_profiles: self.monitoring_profiles.clone(),
-            metadata_error: self.monitoring_config_error.clone(),
+            metadata_error: self.participation_config_error.clone(),
             recorder: self.recorder.clone(),
         })
     }
@@ -438,51 +426,6 @@ impl OperatorState {
         Ok(())
     }
 
-    /// Selects one immutable monitoring definition for one or several cameras atomically.
-    pub fn set_monitoring_profile(
-        &mut self,
-        camera_ids: Vec<u32>,
-        monitoring_profile_id: u32,
-    ) -> Result<(), Error> {
-        if self.monitoring_config_error.is_some() {
-            return Err(Error::MetadataUnavailable);
-        }
-        if camera_ids.is_empty() {
-            return Err(backend::session::Error::EmptyCameraList.into());
-        }
-        let mut unique = std::collections::HashSet::new();
-        for &camera_id in &camera_ids {
-            self.camera_index(camera_id)?;
-            if !unique.insert(camera_id) {
-                return Err(backend::session::Error::DuplicateCamera { camera_id }.into());
-            }
-        }
-        if !self
-            .monitoring_profiles
-            .iter()
-            .any(|profile| profile.id == monitoring_profile_id)
-        {
-            return Err(backend::session::Error::from(
-                backend::profiles::Error::UnknownMonitoring {
-                    id: monitoring_profile_id,
-                },
-            )
-            .into());
-        }
-        if !matches!(self.session, SessionRunState::Idle) {
-            self.record_metadata(OperatorAction::SetMonitoringProfile {
-                camera_ids: camera_ids.clone(),
-                monitoring_profile_id,
-            })?;
-        }
-        for camera in &mut self.cameras {
-            if unique.contains(&camera.config.id) {
-                camera.active_monitoring_profile_id = monitoring_profile_id;
-            }
-        }
-        Ok(())
-    }
-
     fn record_metadata(&mut self, action: OperatorAction) -> Result<(), Error> {
         let SessionRunState::Active { controller, .. } = &mut self.session else {
             return Err(Error::StopUnavailable);
@@ -496,7 +439,7 @@ impl OperatorState {
                 // An uncertain append cannot be retried safely. Capture has independent ownership.
                 *controller = None;
                 self.metadata_error = Some(format!(
-                    "Recording continues. Monitoring changes could not be saved: {error}. This session needs repair before analysis."
+                    "Recording continues. Participation changes could not be saved: {error}. This session needs repair before analysis."
                 ));
             }
             return Err(error.into());

@@ -14,8 +14,7 @@ fn desktop_settings_typing_survives_delayed_render_and_camera_selection() {
             original["cameras"][index]["rtspUrl"]
         );
     }
-    assert_eq!(saved["monitoringProfiles"][0]["name"], "abc");
-    assert_eq!(saved["monitoringProfiles"][0]["sampleEveryMs"], 123);
+
     assert_eq!(saved["recorderTimeoutSecs"], 123);
     assert_eq!(saved["workflow"]["providers"][0]["name"], "abc");
     assert_eq!(saved["workflow"]["providers"][0]["apiKey"], "abc");
@@ -28,15 +27,6 @@ fn desktop_settings_typing_survives_delayed_render_and_camera_selection() {
     assert_eq!(saved["workflow"]["models"][0]["imageLimit"], 123);
     assert_eq!(saved["workflow"]["models"][0]["maxOutputTokens"], 123);
     assert_eq!(saved["workflow"]["modelSets"][0]["name"], "abc");
-}
-
-#[test]
-#[ignore = "requires a macOS GUI session and disposable local fixture settings"]
-fn desktop_profile_removal_rechecks_camera_assignments() {
-    let (original, saved) = run_scenario("profile-events");
-    assert_eq!(saved["cameras"], original["cameras"]);
-    assert_eq!(saved["monitoringProfiles"], original["monitoringProfiles"]);
-    assert_eq!(saved["nextMonitoringProfileId"], 4);
 }
 
 #[test]

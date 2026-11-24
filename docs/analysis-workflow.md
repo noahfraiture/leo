@@ -98,7 +98,7 @@ Frame extraction has a 60-second process deadline; preparing a playback clip has
 
 The overall assessment is valid only for a ready run whose current findings and corrections match the reviewed version. New evidence or a correction invalidates affected review marks; a pending or failed recheck makes the previous overall assessment historical. Review state never transfers to another recording or rerun.
 
-Settings schema 4 remains compatible. Preparation and evaluation select model profiles directly; old model-set settings no longer select readers for this flow. Settings changes still require restart. Recording remains available with missing optional analysis configuration.
+Leo uses settings schema 5. Preparation and evaluation select model profiles directly; old model-set settings no longer select readers for this flow. Settings changes still require restart. Recording remains available with missing optional analysis configuration.
 
 ## Validation and limits
 

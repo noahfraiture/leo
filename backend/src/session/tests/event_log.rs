@@ -9,18 +9,17 @@ const SESSION_ID: &str = "5a660250-36fc-4c2b-93fa-b04247bdad20";
 const OTHER_SESSION_ID: &str = "74690993-6174-4312-9d72-fb5f7127d9d4";
 const START_UTC_MS: i64 = 1_786_204_800_000;
 
-fn camera(camera_id: u32, sample_every_ms: u64) -> Value {
+fn camera(camera_id: u32) -> Value {
     json!({
         "camera_id": camera_id,
         "name": format!("Camera {camera_id}"),
         "enabled": true,
-        "initial_monitoring_profile_id": sample_every_ms
     })
 }
 
 fn event(sequence: u64, session_id: &str, offset_ms: u64, action: Value) -> Value {
     json!({
-        "schema_version": 2,
+        "schema_version": 3,
         "sequence": sequence,
         "session_id": session_id,
         "utc_ms": START_UTC_MS + i64::try_from(offset_ms).unwrap(),
@@ -34,7 +33,7 @@ fn started(cameras: Vec<Value>) -> Value {
         0,
         SESSION_ID,
         0,
-        json!({"type": "session_started", "monitoring_profiles": crate::tests::monitoring_profiles(), "cameras": cameras}),
+        json!({"type": "session_started", "sample_every_ms": 1000, "cameras": cameras}),
     )
 }
 
@@ -78,10 +77,10 @@ fn loads_the_representative_log_with_its_utc_anchor_and_exclusive_end() {
                 SESSION_ID,
                 0,
                 json!({
-                    "type": "session_started", "monitoring_profiles": crate::tests::monitoring_profiles(),
+                    "type": "session_started", "sample_every_ms": 1000,
                     "cameras": [
-                        {"camera_id": 1, "name": "Front", "enabled": true, "initial_monitoring_profile_id": 5_000},
-                        {"camera_id": 2, "name": "Side", "enabled": true, "initial_monitoring_profile_id": 2_000}
+                        {"camera_id": 1, "name": "Front", "enabled": true},
+                        {"camera_id": 2, "name": "Side", "enabled": true}
                     ]
                 }),
             ),
@@ -95,15 +94,7 @@ fn loads_the_representative_log_with_its_utc_anchor_and_exclusive_end() {
                     "enabled": false
                 }),
             ),
-            event(
-                2,
-                SESSION_ID,
-                15_000,
-                json!({
-                    "type": "monitoring_profile_changed", "camera_ids": [1], "monitoring_profile_id": 1_000
-                }),
-            ),
-            ended(3, SESSION_ID, 30_000),
+            ended(2, SESSION_ID, 30_000),
         ],
     );
 
@@ -112,6 +103,7 @@ fn loads_the_representative_log_with_its_utc_anchor_and_exclusive_end() {
     assert_eq!(session.id, Uuid::parse_str(SESSION_ID).unwrap());
     assert_eq!(session.start_utc_ms, START_UTC_MS);
     assert_eq!(session.end_offset, Duration::from_secs(30));
+    assert_eq!(session.sample_every_ms, 1000);
     assert_eq!(
         session.cameras,
         vec![
@@ -119,34 +111,23 @@ fn loads_the_representative_log_with_its_utc_anchor_and_exclusive_end() {
                 id: 1,
                 name: "Front".into(),
                 enabled: true,
-                initial_monitoring_profile_id: (5 * 1000) as u32,
             },
             SessionCamera {
                 id: 2,
                 name: "Side".into(),
                 enabled: true,
-                initial_monitoring_profile_id: (2 * 1000) as u32,
             },
         ]
     );
     assert_eq!(
         session.actions,
-        vec![
-            (
-                Duration::from_secs(10),
-                OperatorAction::SetCameraParticipation {
-                    camera_id: 2,
-                    enabled: false,
-                },
-            ),
-            (
-                Duration::from_secs(15),
-                OperatorAction::SetMonitoringProfile {
-                    camera_ids: vec![1],
-                    monitoring_profile_id: 1000
-                },
-            ),
-        ]
+        vec![(
+            Duration::from_secs(10),
+            OperatorAction::SetCameraParticipation {
+                camera_id: 2,
+                enabled: false,
+            },
+        ),]
     );
 }
 
@@ -168,7 +149,7 @@ fn rejects_malformed_json() {
 fn rejects_a_missing_final_newline() {
     let directory = tempfile::tempdir().expect("temporary directory should be created");
     let path = directory.path().join("events.jsonl");
-    let events = [started(vec![camera(1, 1_000)]), ended(1, SESSION_ID, 1_000)];
+    let events = [started(vec![camera(1)]), ended(1, SESSION_ID, 1_000)];
     let contents = events
         .iter()
         .map(|event| serde_json::to_string(event).unwrap())
@@ -185,7 +166,7 @@ fn rejects_a_missing_final_newline() {
 
 #[test]
 fn rejects_unsupported_schema_versions() {
-    let mut events = vec![started(vec![camera(1, 1_000)]), ended(1, SESSION_ID, 1_000)];
+    let mut events = vec![started(vec![camera(1)]), ended(1, SESSION_ID, 1_000)];
     events[1]["schema_version"] = json!(1);
 
     let error = load_error(&events);
@@ -195,7 +176,7 @@ fn rejects_unsupported_schema_versions() {
 
 #[test]
 fn rejects_unknown_fields_on_events() {
-    let mut events = vec![started(vec![camera(1, 1_000)]), ended(1, SESSION_ID, 1_000)];
+    let mut events = vec![started(vec![camera(1)]), ended(1, SESSION_ID, 1_000)];
     events[1]["unexpected"] = json!(true);
 
     let error = load_error(&events);
@@ -206,7 +187,7 @@ fn rejects_unknown_fields_on_events() {
 #[test]
 fn rejects_unknown_fields_on_actions() {
     let mut events = vec![
-        started(vec![camera(1, 1_000)]),
+        started(vec![camera(1)]),
         event(
             1,
             SESSION_ID,
@@ -228,7 +209,7 @@ fn rejects_unknown_fields_on_actions() {
 
 #[test]
 fn rejects_unknown_fields_on_session_cameras() {
-    let mut events = vec![started(vec![camera(1, 1_000)]), ended(1, SESSION_ID, 1_000)];
+    let mut events = vec![started(vec![camera(1)]), ended(1, SESSION_ID, 1_000)];
     events[0]["action"]["cameras"][0]["unexpected"] = json!(true);
 
     let error = load_error(&events);
@@ -238,10 +219,7 @@ fn rejects_unknown_fields_on_session_cameras() {
 
 #[test]
 fn rejects_mismatched_session_ids() {
-    let events = vec![
-        started(vec![camera(1, 1_000)]),
-        ended(1, OTHER_SESSION_ID, 1_000),
-    ];
+    let events = vec![started(vec![camera(1)]), ended(1, OTHER_SESSION_ID, 1_000)];
 
     let error = load_error(&events);
 
@@ -251,7 +229,7 @@ fn rejects_mismatched_session_ids() {
 
 #[test]
 fn rejects_non_contiguous_sequences() {
-    let events = vec![started(vec![camera(1, 1_000)]), ended(2, SESSION_ID, 1_000)];
+    let events = vec![started(vec![camera(1)]), ended(2, SESSION_ID, 1_000)];
 
     let error = load_error(&events);
 
@@ -261,7 +239,7 @@ fn rejects_non_contiguous_sequences() {
 
 #[test]
 fn rejects_nonzero_session_start_offset() {
-    let mut events = vec![started(vec![camera(1, 1_000)]), ended(1, SESSION_ID, 1_000)];
+    let mut events = vec![started(vec![camera(1)]), ended(1, SESSION_ID, 1_000)];
     events[0]["session_offset_ms"] = json!(1);
 
     let error = load_error(&events);
@@ -272,7 +250,7 @@ fn rejects_nonzero_session_start_offset() {
 #[test]
 fn rejects_decreasing_action_offsets() {
     let events = vec![
-        started(vec![camera(1, 1_000)]),
+        started(vec![camera(1)]),
         event(
             1,
             SESSION_ID,
@@ -288,7 +266,7 @@ fn rejects_decreasing_action_offsets() {
             SESSION_ID,
             499,
             json!({
-                "type": "monitoring_profile_changed", "camera_ids": [1], "monitoring_profile_id": 2_000
+                "type": "camera_participation_changed", "camera_id": 1, "enabled": true
             }),
         ),
         ended(3, SESSION_ID, 1_000),
@@ -304,7 +282,7 @@ fn rejects_decreasing_action_offsets() {
 #[test]
 fn rejects_duplicate_initial_cameras() {
     let events = vec![
-        started(vec![camera(1, 1_000), camera(1, 2_000)]),
+        started(vec![camera(1), camera(1)]),
         ended(1, SESSION_ID, 1_000),
     ];
 
@@ -314,55 +292,31 @@ fn rejects_duplicate_initial_cameras() {
 }
 
 #[test]
-fn rejects_unknown_initial_and_changed_profiles() {
-    let invalid_logs = [
-        vec![started(vec![camera(1, 0)]), ended(1, SESSION_ID, 1_000)],
-        vec![
-            started(vec![camera(1, 1_000)]),
-            event(
-                1,
-                SESSION_ID,
-                500,
-                json!({
-                    "type": "monitoring_profile_changed", "camera_ids": [1], "monitoring_profile_id": 0
-                }),
-            ),
-            ended(2, SESSION_ID, 1_000),
-        ],
-    ];
-
-    for events in invalid_logs {
-        assert!(load_error(&events).contains("monitoring profile 0 does not exist"));
-    }
+fn rejects_zero_sampling_interval() {
+    let mut start = started(vec![camera(1)]);
+    start["action"]["sample_every_ms"] = json!(0);
+    assert!(load_error(&[start]).contains("sampling interval must be positive"));
 }
 
 #[test]
 fn rejects_actions_for_unknown_cameras() {
-    let actions = [
-        json!({
-            "type": "camera_participation_changed",
-            "camera_id": 9,
-            "enabled": false
-        }),
-        json!({
-            "type": "monitoring_profile_changed", "camera_ids": [9], "monitoring_profile_id": 1_000
-        }),
+    let action = json!({
+        "type": "camera_participation_changed",
+        "camera_id": 9,
+        "enabled": false
+    });
+    let events = vec![
+        started(vec![camera(1)]),
+        event(1, SESSION_ID, 500, action),
+        ended(2, SESSION_ID, 1_000),
     ];
-
-    for action in actions {
-        let events = vec![
-            started(vec![camera(1, 1_000)]),
-            event(1, SESSION_ID, 500, action),
-            ended(2, SESSION_ID, 1_000),
-        ];
-        assert!(load_error(&events).contains("unknown camera 9"));
-    }
+    assert!(load_error(&events).contains("unknown camera 9"));
 }
 
 #[test]
 fn rejects_actions_after_session_end() {
     let events = vec![
-        started(vec![camera(1, 1_000)]),
+        started(vec![camera(1)]),
         ended(1, SESSION_ID, 1_000),
         event(
             2,
@@ -383,7 +337,7 @@ fn rejects_actions_after_session_end() {
 
 #[test]
 fn rejects_missing_session_end() {
-    let events = vec![started(vec![camera(1, 1_000)])];
+    let events = vec![started(vec![camera(1)])];
 
     let error = load_error(&events);
 

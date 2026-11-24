@@ -11,7 +11,6 @@ fn settings_with_camera_url(rtsp_url: &str) -> Settings {
             name: "Camera 1".into(),
             rtsp_url: rtsp_url.into(),
             initially_included_in_analysis: true,
-            initial_monitoring_profile_id: 1,
         }],
         ..Settings::default()
     }
@@ -32,8 +31,7 @@ fn assert_invalid_camera_url(rtsp_url: &str) {
 #[test]
 fn defaults_are_an_unconfigured_valid_draft() {
     let settings = Settings::default();
-    assert_eq!(SETTINGS_SCHEMA_VERSION, 4);
-    assert_eq!(settings.schema_version, 4);
+    assert_eq!(settings.schema_version, SETTINGS_SCHEMA_VERSION);
     assert_eq!(settings.next_camera_id, 1);
     assert!(settings.cameras.is_empty());
     assert_eq!(settings.log_level, LogLevel::Info);
@@ -47,7 +45,6 @@ fn defaults_are_an_unconfigured_valid_draft() {
     ] {
         assert!(value.get(obsolete).is_none());
     }
-    assert_eq!(value["monitoringProfiles"][0]["sampleEveryMs"], 1000);
     assert!(settings.workflow.model_sets.is_empty());
     settings.validate_recording().unwrap();
 }
@@ -62,7 +59,6 @@ fn zero_and_multiple_cameras_are_valid() {
             name: format!("Camera {id}"),
             rtsp_url: format!("rtsp://camera-{id}/stream"),
             initially_included_in_analysis: true,
-            initial_monitoring_profile_id: 1,
         });
     }
     settings.next_camera_id = 4;
@@ -99,21 +95,18 @@ fn validation_returns_all_field_errors() {
                 name: " ".into(),
                 rtsp_url: "".into(),
                 initially_included_in_analysis: true,
-                initial_monitoring_profile_id: 0,
             },
             CameraSettings {
                 id: 1,
                 name: "Camera 1".into(),
                 rtsp_url: "https://camera-1/stream".into(),
                 initially_included_in_analysis: false,
-                initial_monitoring_profile_id: 99,
             },
             CameraSettings {
                 id: 1,
                 name: "Camera 1 duplicate".into(),
                 rtsp_url: "rtsp://camera-1/stream".into(),
                 initially_included_in_analysis: true,
-                initial_monitoring_profile_id: 1,
             },
         ],
         data_root: Some(PathBuf::from("relative/data")),
@@ -162,7 +155,6 @@ fn validation_returns_all_field_errors() {
     assert!(errors.0.contains(&ValidationError::DataRootNotAbsolute {
         path: PathBuf::from("relative/data"),
     }));
-    assert!(settings.validate_monitoring().is_err());
 }
 
 #[test]
@@ -173,7 +165,6 @@ fn camera_ids_must_be_below_the_next_allocation() {
         name: "Camera 1".into(),
         rtsp_url: "rtsp://camera-1/stream".into(),
         initially_included_in_analysis: true,
-        initial_monitoring_profile_id: 1,
     });
 
     assert!(settings.validate_recording().unwrap_err().0.contains(
@@ -185,11 +176,9 @@ fn camera_ids_must_be_below_the_next_allocation() {
 }
 
 #[test]
-fn invalid_monitoring_or_analysis_does_not_invalidate_recording() {
+fn invalid_analysis_does_not_invalidate_recording() {
     let mut settings = settings_with_camera_url("rtsp://camera.example/live");
-    settings.cameras[0].initial_monitoring_profile_id = 99;
     settings.workflow.execution.max_concurrent_jobs = 0;
     settings.validate_recording().unwrap();
-    assert!(settings.validate_monitoring().is_err());
     assert!(settings.workflow.resolve("fixture").is_err());
 }

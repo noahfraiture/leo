@@ -273,22 +273,21 @@ fn create_evaluation_session(
             json!({
                 "camera_id": index + 1,
                 "name": camera_name,
-                "enabled": true,
-                "initial_monitoring_profile_id": 1
+                "enabled": true
             })
         })
         .collect::<Vec<_>>();
     let events = [
         json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "sequence": 0,
             "session_id": session_id,
             "utc_ms": start_utc_ms,
             "session_offset_ms": 0,
-            "action": {"type": "session_started", "monitoring_profiles": [{"id": 1, "name": "Evaluation", "sampleEveryMs": sample_every_ms}], "cameras": cameras}
+            "action": {"type": "session_started", "sample_every_ms": sample_every_ms, "cameras": cameras}
         }),
         json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "sequence": 1,
             "session_id": session_id,
             "utc_ms": start_utc_ms + i64::try_from(duration_ms).expect("duration should fit i64"),
@@ -336,21 +335,21 @@ fn create_local_session(
     fs::create_dir(&camera_2).expect("camera 2 directory should be created");
     let events = [
         json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "sequence": 0,
             "session_id": session_id,
             "utc_ms": start_utc_ms,
             "session_offset_ms": 0,
             "action": {
-                "type": "session_started", "monitoring_profiles": crate::test_monitoring_profiles(),
+                "type": "session_started", "sample_every_ms": 1000,
                 "cameras": [
-                    {"camera_id": 1, "name": "Salon 1", "enabled": true, "initial_monitoring_profile_id": 1},
-                    {"camera_id": 2, "name": "Salon 2", "enabled": false, "initial_monitoring_profile_id": 1}
+                    {"camera_id": 1, "name": "Salon 1", "enabled": true},
+                    {"camera_id": 2, "name": "Salon 2", "enabled": false}
                 ]
             }
         }),
         json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "sequence": 1,
             "session_id": session_id,
             "utc_ms": start_utc_ms + 5_000,

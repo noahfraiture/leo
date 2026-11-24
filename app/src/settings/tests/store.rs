@@ -21,12 +21,10 @@ fn populated_settings(data_root: PathBuf) -> Settings {
             name: "Room 1".into(),
             rtsp_url: "rtsp://operator:password@camera.example/stream".into(),
             initially_included_in_analysis: false,
-            initial_monitoring_profile_id: 2,
         }],
         data_root: Some(data_root),
         recorder_timeout_secs: 23,
-        monitoring_profiles: crate::test_monitoring_profiles(),
-        next_monitoring_profile_id: 4,
+
         workflow: crate::test_workflow(
             Some(backend::analysis::OpenAiConfig {
                 api_key: "test-secret-key".into(),
@@ -139,11 +137,7 @@ fn malformed_optional_sections_keep_recording_usable_and_leave_the_source_file_u
     let root = tempfile::tempdir().unwrap();
     let store = store(root.path());
     let valid = populated_settings(root.path().join("data"));
-    for key in [
-        "monitoringProfiles",
-        "workflow",
-        "initiallyIncludedInAnalysis",
-    ] {
+    for key in ["workflow", "initiallyIncludedInAnalysis"] {
         let mut value = serde_json::to_value(&valid).unwrap();
         if key == "initiallyIncludedInAnalysis" {
             value["cameras"][0][key] = serde_json::json!("invalid");
@@ -155,8 +149,8 @@ fn malformed_optional_sections_keep_recording_usable_and_leave_the_source_file_u
         fs::write(&store.settings_path, &bytes).unwrap();
         let loaded = store.load().unwrap().unwrap();
         loaded.settings.validate_recording().unwrap();
-        let warning = if key == "monitoringProfiles" || key == "initiallyIncludedInAnalysis" {
-            loaded.monitoring_error
+        let warning = if key == "initiallyIncludedInAnalysis" {
+            loaded.participation_error
         } else {
             loaded.analysis_error
         };

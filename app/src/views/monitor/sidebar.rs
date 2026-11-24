@@ -31,7 +31,6 @@ pub fn Sidebar() -> Element {
                     camera.config.id,
                     camera.config.name.clone(),
                     camera.participating,
-                    camera.active_monitoring_profile_id,
                 )
             })
     });
@@ -104,13 +103,12 @@ pub fn Sidebar() -> Element {
                             "{error} Restart Leo before starting another session."
                         }
                     }
-                    if let Some((camera_id, name, participating, profile_id)) = selected {
+                    if let Some((camera_id, name, participating)) = selected {
                         SelectedCameraControls {
                             key: "{camera_id}",
                             camera_id,
                             name,
                             participating,
-                            profile_id,
                         }
                     }
                     div { class: "flex flex-col gap-1 text-sm",
@@ -174,13 +172,12 @@ pub fn Sidebar() -> Element {
                     }
                     ElapsedTime {}
                     RecorderStatuses { title: "Recorder health", cameras }
-                    if let Some((camera_id, name, participating, profile_id)) = selected {
+                    if let Some((camera_id, name, participating)) = selected {
                         SelectedCameraControls {
                             key: "{camera_id}",
                             camera_id,
                             name,
                             participating,
-                            profile_id,
                         }
                     }
                     button {
@@ -288,24 +285,12 @@ fn RecorderStatuses(title: &'static str, cameras: Vec<(u32, String, RecorderStat
 }
 
 #[component]
-fn SelectedCameraControls(
-    camera_id: u32,
-    name: String,
-    participating: bool,
-    profile_id: u32,
-) -> Element {
+fn SelectedCameraControls(camera_id: u32, name: String, participating: bool) -> Element {
     let operator_state = use_context::<Signal<OperatorState>>();
-    let mut chosen_profile = use_signal(move || profile_id);
     let state = operator_state.read();
-    let profiles = state.monitoring_profiles.clone();
-    let current_name = profiles
-        .iter()
-        .find(|p| p.id == profile_id)
-        .map(|p| p.name.clone())
-        .unwrap_or_else(|| "Unavailable".into());
     let warning = state.metadata_error.clone().or_else(|| {
-        state.monitoring_config_error.as_ref().map(|error| {
-            format!("Recording remains available. Monitoring metadata needs correction: {error}")
+        state.participation_config_error.as_ref().map(|error| {
+            format!("Recording remains available. Camera participation needs correction: {error}")
         })
     });
     let disabled = warning.is_some()
@@ -317,11 +302,6 @@ fn SelectedCameraControls(
                     ..
                 }
         );
-    let all_cameras = state
-        .cameras
-        .iter()
-        .map(|camera| camera.config.id)
-        .collect::<Vec<_>>();
     drop(state);
     let participation_action = if participating {
         "Exclude from analysis"
@@ -332,7 +312,6 @@ fn SelectedCameraControls(
         section { class: "flex flex-col gap-3 border-t border-base-300 pt-4",
             h3 { class: "font-medium", "Selected camera" }
             p { class: "text-sm", "{name}" }
-            span { class: "badge badge-outline", "{current_name}" }
             if let Some(warning) = warning {
                 p { class: "alert alert-warning text-sm", role: "status", "{warning}" }
             }
@@ -344,48 +323,6 @@ fn SelectedCameraControls(
                     let _ = operator::set_participation(operator_state, camera_id, !participating);
                 },
                 "{participation_action}"
-            }
-            label {
-                class: "text-sm font-medium",
-                r#for: "monitoring-profile-{camera_id}",
-                "Monitoring profile"
-            }
-            select {
-                id: "monitoring-profile-{camera_id}",
-                class: "select select-bordered w-full",
-                disabled,
-                value: "{chosen_profile}",
-                onchange: move |event| chosen_profile.set(event.value().parse().unwrap_or(0)),
-                option { value: "0", selected: chosen_profile() == 0, "Select a profile" }
-                for profile in profiles {
-                    option { value: "{profile.id}", selected: chosen_profile() == profile.id, "{profile.name}" }
-                }
-            }
-            button {
-                class: "btn btn-sm w-full",
-                r#type: "button",
-                disabled,
-                onclick: move |_| {
-                    let _ = operator::set_monitoring_profile(
-                        operator_state,
-                        vec![camera_id],
-                        chosen_profile(),
-                    );
-                },
-                "Apply to selected camera"
-            }
-            button {
-                class: "btn btn-outline btn-sm w-full",
-                r#type: "button",
-                disabled,
-                onclick: move |_| {
-                    let _ = operator::set_monitoring_profile(
-                        operator_state,
-                        all_cameras.clone(),
-                        chosen_profile(),
-                    );
-                },
-                "Apply to all cameras"
             }
         }
     }

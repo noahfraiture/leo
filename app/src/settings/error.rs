@@ -54,10 +54,6 @@ pub enum ValidationError {
     InvalidCameraUrl { camera_id: u32 },
     #[error("recorder timeout must be positive and fit runtime limits")]
     InvalidRecorderTimeout,
-    #[error(transparent)]
-    Profile(#[from] backend::profiles::Error),
-    #[error("next profile ID must be nonzero and greater than every allocated profile ID")]
-    InvalidNextProfileId,
     #[error("custom data root must be absolute: {path}")]
     DataRootNotAbsolute { path: PathBuf },
 }

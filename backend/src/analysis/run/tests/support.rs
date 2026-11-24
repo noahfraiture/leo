@@ -97,14 +97,14 @@ impl Fixture {
         };
         let events = [
             json!({
-                "schema_version":2,"sequence":0,"session_id":evidence.session_id,
+                "schema_version": 3,"sequence":0,"session_id":evidence.session_id,
                 "utc_ms":0,"session_offset_ms":0,
                 "action":{"type":"session_started",
-                    "cameras":[{"camera_id":1,"name":"Fixture camera","enabled":true,"initial_monitoring_profile_id":1}],
-                    "monitoring_profiles":[{"id":1,"name":"Standard","sampleEveryMs":1000}]}
+                    "cameras":[{"camera_id":1,"name":"Fixture camera","enabled":true}],
+                    "sample_every_ms":1000}
             }),
             json!({
-                "schema_version":2,"sequence":1,"session_id":evidence.session_id,
+                "schema_version": 3,"sequence":1,"session_id":evidence.session_id,
                 "utc_ms":3000,"session_offset_ms":3000,"action":{"type":"session_ended"}
             }),
         ];

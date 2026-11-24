@@ -69,21 +69,15 @@ pub fn write_desktop_settings(
                 "name": format!("Salon {id}"),
                 "rtspUrl": format!("rtsp://{address}/axis-media/media.amp"),
                 "initiallyIncludedInAnalysis": true,
-                "initialMonitoringProfileId": id
             })
         })
         .collect::<Vec<_>>();
     let settings = json!({
-        "schemaVersion": 4,
+        "schemaVersion": 5,
         "nextCameraId": 3,
         "cameras": cameras,
         "dataRoot": data_root,
         "recorderTimeoutSecs": 10,
-        "monitoringProfiles": [
-            {"id": 1, "name": "Standard", "sampleEveryMs": 1000},
-            {"id": 2, "name": "Stable", "sampleEveryMs": 2000}
-        ],
-        "nextMonitoringProfileId": 3,
         "workflow": {
             "providers": [{
                 "id": "fixture", "name": "Fixture provider", "apiKey": api_key,

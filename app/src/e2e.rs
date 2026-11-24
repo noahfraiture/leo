@@ -20,7 +20,6 @@ const COMPLETE_ANALYSIS_SCENARIO: &str = "complete-analysis";
 const REVIEW_TEXT_SCENARIO: &str = "review-text";
 const SETTINGS_TEXT_SCENARIO: &str = "settings-text";
 const CAMERA_EVENTS_SCENARIO: &str = "camera-events";
-const PROFILE_EVENTS_SCENARIO: &str = "profile-events";
 const MODEL_SET_EVENTS_SCENARIO: &str = "model-set-events";
 const ANALYSIS_RECOVERY_SCENARIO: &str = "analysis-recovery";
 const RECORD_WITHOUT_PREVIEW_SCENARIO: &str = "record-without-preview";
@@ -164,7 +163,6 @@ fn selected_driver_scenario(configured: Option<&str>) -> Option<&'static str> {
         REVIEW_TEXT_SCENARIO => Some(REVIEW_TEXT_SCENARIO),
         SETTINGS_TEXT_SCENARIO => Some(SETTINGS_TEXT_SCENARIO),
         CAMERA_EVENTS_SCENARIO => Some(CAMERA_EVENTS_SCENARIO),
-        PROFILE_EVENTS_SCENARIO => Some(PROFILE_EVENTS_SCENARIO),
         MODEL_SET_EVENTS_SCENARIO => Some(MODEL_SET_EVENTS_SCENARIO),
         ANALYSIS_RECOVERY_SCENARIO => Some(ANALYSIS_RECOVERY_SCENARIO),
         RECORD_WITHOUT_PREVIEW_SCENARIO => Some(RECORD_WITHOUT_PREVIEW_SCENARIO),

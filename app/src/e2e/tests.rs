@@ -89,10 +89,6 @@ fn desktop_driver_defaults_to_the_complete_flow_and_rejects_unknown_scenarios() 
         Some("camera-events")
     );
     assert_eq!(
-        selected_driver_scenario(Some("profile-events")),
-        Some("profile-events")
-    );
-    assert_eq!(
         selected_driver_scenario(Some("model-set-events")),
         Some("model-set-events")
     );

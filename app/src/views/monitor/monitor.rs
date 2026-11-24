@@ -60,7 +60,6 @@ pub fn Monitor() -> Element {
                                     }
                                 },
                                 "{button_label}"
-                                MonitoringBadge { camera_id }
                             }
                         }
                     }
@@ -101,7 +100,6 @@ pub fn Monitor() -> Element {
                             div {
                                 key: "{feed.camera_id}",
                                 class: "flex flex-col gap-2",
-                                MonitoringBadge { camera_id: feed.camera_id }
                                 CameraFeed {
                                     feed,
                                     selected,
@@ -126,32 +124,3 @@ pub fn Monitor() -> Element {
 #[cfg(test)]
 #[path = "tests/monitor.rs"]
 mod tests;
-
-#[component]
-fn MonitoringBadge(camera_id: u32) -> Element {
-    let operator = use_context::<Signal<OperatorState>>();
-    let state = operator.read();
-    let id = state
-        .cameras
-        .iter()
-        .find(|c| c.config.id == camera_id)
-        .map(|c| c.active_monitoring_profile_id);
-    let name = state
-        .monitoring_profiles
-        .iter()
-        .find(|p| Some(p.id) == id)
-        .map(|p| p.name.as_str())
-        .unwrap_or("Monitoring unavailable");
-    let label = if state.metadata_error.is_some() {
-        format!("Last saved: {name}")
-    } else {
-        name.to_owned()
-    };
-    rsx! {
-        span {
-            class: "badge badge-outline",
-            aria_label: "Monitoring profile: {label}",
-            "{label}"
-        }
-    }
-}

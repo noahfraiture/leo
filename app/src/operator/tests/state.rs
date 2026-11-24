@@ -78,14 +78,12 @@ fn camera_settings() -> Vec<CameraSettings> {
             name: "Salon 1".into(),
             rtsp_url: "rtsp://camera-one.example/live".into(),
             initially_included_in_analysis: true,
-            initial_monitoring_profile_id: 1,
         },
         CameraSettings {
             id: 2,
             name: "Salon 2".into(),
             rtsp_url: "rtsp://camera-two.example/live".into(),
             initially_included_in_analysis: false,
-            initial_monitoring_profile_id: 2,
         },
     ]
 }
@@ -97,12 +95,9 @@ fn start_active(workflow: &mut OperatorState) -> PathBuf {
     request
         .prepare_storage()
         .expect("fixture storage should be created");
-    let controller = SessionController::create(
-        request.events_path.clone(),
-        request.session_cameras.clone(),
-        crate::test_monitoring_profiles(),
-    )
-    .expect("session controller should be created");
+    let controller =
+        SessionController::create(request.events_path.clone(), request.session_cameras.clone())
+            .expect("session controller should be created");
     let directory = request.directory.clone();
     workflow.finish_start(directory.clone(), Some(controller));
     directory
@@ -113,12 +108,8 @@ fn elapsed_display_keeps_the_metadata_timeline_origin() {
     let mut harness = Harness::new();
     let request = harness.workflow.begin_start(START_UTC_MS).unwrap();
     request.prepare_storage().unwrap();
-    let controller = SessionController::create(
-        request.events_path,
-        request.session_cameras,
-        request.monitoring_profiles,
-    )
-    .unwrap();
+    let controller =
+        SessionController::create(request.events_path, request.session_cameras).unwrap();
     // Metadata synchronization or a delayed UI continuation can finish after the timeline starts.
     std::thread::sleep(Duration::from_millis(100));
     let elapsed_before_activation = controller.elapsed();
@@ -147,23 +138,22 @@ fn write_session(
     fs::create_dir_all(&directory).expect("session directory should be created");
     let events = [
         json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "sequence": 0,
             "session_id": session_id,
             "utc_ms": start_utc_ms,
             "session_offset_ms": 0,
             "action": {
-                "type": "session_started", "monitoring_profiles": crate::test_monitoring_profiles(),
+                "type": "session_started", "sample_every_ms": 1000,
                 "cameras": [{
                     "camera_id": 1,
                     "name": "Salon 1",
-                    "enabled": true,
-                    "initial_monitoring_profile_id": 1
+                    "enabled": true
                 }]
             }
         }),
         json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "sequence": 1,
             "session_id": session_id,
             "utc_ms": start_utc_ms + 1_000,
@@ -245,13 +235,9 @@ fn begin_start_reserves_every_camera_without_touching_storage() {
         request
             .session_cameras
             .iter()
-            .map(|camera| (
-                camera.id,
-                camera.enabled,
-                camera.initial_monitoring_profile_id
-            ))
+            .map(|camera| (camera.id, camera.enabled,))
             .collect::<Vec<_>>(),
-        [(1, true, 1), (2, false, 2),]
+        [(1, true), (2, false)]
     );
     assert!(
         harness
@@ -342,12 +328,8 @@ fn duplicate_start_and_stop_requests_are_rejected() {
     request
         .prepare_storage()
         .expect("fixture storage should be created");
-    let controller = SessionController::create(
-        request.events_path,
-        request.session_cameras,
-        crate::test_monitoring_profiles(),
-    )
-    .expect("controller should be created");
+    let controller = SessionController::create(request.events_path, request.session_cameras)
+        .expect("controller should be created");
     harness
         .workflow
         .finish_start(request.directory, Some(controller));
@@ -416,12 +398,8 @@ fn fatal_event_while_starting_cannot_reactivate_the_session() {
     request
         .prepare_storage()
         .expect("fixture storage should be created");
-    let controller = SessionController::create(
-        request.events_path,
-        request.session_cameras,
-        crate::test_monitoring_profiles(),
-    )
-    .expect("late session controller should be constructible");
+    let controller = SessionController::create(request.events_path, request.session_cameras)
+        .expect("late session controller should be constructible");
     harness
         .workflow
         .finish_start(request.directory, Some(controller));
@@ -502,12 +480,8 @@ fn reconnecting_before_finish_start_is_preserved() {
     request
         .prepare_storage()
         .expect("fixture storage should be created");
-    let controller = SessionController::create(
-        request.events_path,
-        request.session_cameras,
-        crate::test_monitoring_profiles(),
-    )
-    .expect("session controller should start");
+    let controller = SessionController::create(request.events_path, request.session_cameras)
+        .expect("session controller should start");
 
     harness
         .workflow
@@ -572,7 +546,6 @@ fn participation_is_written_before_display_state_changes() {
     let controller = SessionController::create(
         request.events_path,
         vec![request.session_cameras[0].clone()],
-        crate::test_monitoring_profiles(),
     )
     .expect("mismatched controller should be created for the failure test");
     harness
@@ -585,26 +558,6 @@ fn participation_is_written_before_display_state_changes() {
         .expect_err("controller must reject an unknown session camera");
 
     assert!(!harness.workflow.cameras[1].participating);
-    let cleanup = harness
-        .workflow
-        .begin_fault(error.to_string(), false)
-        .expect("write failure should produce cleanup");
-    assert!(cleanup.controller.is_none());
-
-    harness.shutdown();
-}
-
-#[test]
-fn cadence_is_written_before_display_state_changes() {
-    let mut harness = Harness::new();
-    start_active(&mut harness.workflow);
-
-    let error = harness
-        .workflow
-        .set_monitoring_profile(vec![2], 0)
-        .expect_err("controller must reject zero cadence");
-
-    assert_eq!(harness.workflow.cameras[1].active_monitoring_profile_id, 2);
     let cleanup = harness
         .workflow
         .begin_fault(error.to_string(), false)

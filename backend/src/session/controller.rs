@@ -10,26 +10,19 @@ use std::{
 
 use uuid::Uuid;
 
-use crate::profiles::MonitoringProfile;
-
 use super::{
     error::{Error, Result},
-    event_log::{
-        SCHEMA_VERSION, SessionAction, SessionCamera, SessionEvent, camera_ids, validate_change,
-        validate_snapshot,
-    },
+    event_log::{SCHEMA_VERSION, SessionAction, SessionCamera, SessionEvent, camera_ids},
 };
+
+/// Initial scan interval for every participating camera, stored with each recording.
+const SAMPLE_EVERY_MS: u64 = 1_000;
 
 /// An action durably appended to the active session's `events.jsonl` timeline.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OperatorAction {
     /// Includes or excludes a camera from subsequent software sampling.
     SetCameraParticipation { camera_id: u32, enabled: bool },
-    /// Applies one monitoring profile atomically to the selected cameras.
-    SetMonitoringProfile {
-        camera_ids: Vec<u32>,
-        monitoring_profile_id: u32,
-    },
     /// Ends the persisted session timeline; recorder shutdown remains the caller's responsibility.
     EndSession,
 }
@@ -38,26 +31,20 @@ pub enum OperatorAction {
 #[derive(Debug)]
 pub struct SessionController {
     log: SessionLog,
-    monitoring_profiles: Vec<MonitoringProfile>,
 }
 
 impl SessionController {
     /// Creates a new event log and durably writes its session-start event.
-    pub fn create(
-        events_path: PathBuf,
-        cameras: Vec<SessionCamera>,
-        monitoring_profiles: Vec<MonitoringProfile>,
-    ) -> Result<Self> {
+    pub fn create(events_path: PathBuf, cameras: Vec<SessionCamera>) -> Result<Self> {
         let camera_ids = camera_ids(&cameras)?;
-        validate_snapshot(&cameras, &monitoring_profiles)?;
+
         let action = SessionAction::SessionStarted {
             cameras,
-            monitoring_profiles: monitoring_profiles.clone(),
+            sample_every_ms: SAMPLE_EVERY_MS,
         };
 
         Ok(Self {
             log: SessionLog::create(events_path, camera_ids, action)?,
-            monitoring_profiles,
         })
     }
 
@@ -72,21 +59,6 @@ impl SessionController {
                 self.log.require_camera(camera_id)?;
                 self.log
                     .append(SessionAction::CameraParticipationChanged { camera_id, enabled })
-            }
-            OperatorAction::SetMonitoringProfile {
-                camera_ids,
-                monitoring_profile_id,
-            } => {
-                validate_change(
-                    &self.log.camera_ids,
-                    &self.monitoring_profiles,
-                    &camera_ids,
-                    monitoring_profile_id,
-                )?;
-                self.log.append(SessionAction::MonitoringProfileChanged {
-                    camera_ids,
-                    monitoring_profile_id,
-                })
             }
             OperatorAction::EndSession => {
                 self.log.append(SessionAction::SessionEnded)?;

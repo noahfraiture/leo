@@ -4,15 +4,6 @@ use serde::{Deserialize, Serialize};
 
 use super::Error;
 
-/// Sampling cadence selected in Monitor; capture always records continuously.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct MonitoringProfile {
-    pub id: u32,
-    pub name: String,
-    pub sample_every_ms: u64,
-}
-
 /// Model and evidence preparation settings fixed for one analysis run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -47,20 +38,6 @@ pub enum ImageDetailPolicy {
     High,
 }
 
-impl MonitoringProfile {
-    /// Validates one complete profile independently from recording configuration.
-    pub fn validate(&self) -> Result<(), Error> {
-        validate_identities([(self.id, self.name.as_str())])?;
-        if self.sample_every_ms == 0 {
-            return Err(Error::Invalid {
-                id: self.id,
-                reason: "sampling interval must be positive milliseconds",
-            });
-        }
-        Ok(())
-    }
-}
-
 impl AnalysisProfile {
     /// Validates static limits; the batch planner additionally checks actual camera counts.
     pub fn validate(&self) -> Result<(), Error> {
@@ -86,16 +63,6 @@ impl AnalysisProfile {
             None => Ok(()),
         }
     }
-}
-
-/// Validates definitions and uniqueness without consulting mutable application settings.
-pub fn validate_monitoring_profiles(profiles: &[MonitoringProfile]) -> Result<(), Error> {
-    validate_identities(
-        profiles
-            .iter()
-            .map(|profile| (profile.id, profile.name.as_str())),
-    )?;
-    profiles.iter().try_for_each(MonitoringProfile::validate)
 }
 
 /// Validates definitions and uniqueness before assembling a provider request.

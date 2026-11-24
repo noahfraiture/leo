@@ -11,14 +11,12 @@ use std::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::profiles::{MonitoringProfile, validate_monitoring_profiles};
-
 use super::{
     controller::OperatorAction,
     error::{Error, Result},
 };
 
-pub const SCHEMA_VERSION: u8 = 2;
+pub const SCHEMA_VERSION: u8 = 3;
 
 /// One camera's software sampling configuration at the start of a session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,8 +29,6 @@ pub struct SessionCamera {
     pub name: String,
     /// Whether software sampling begins enabled; physical recording is unaffected.
     pub enabled: bool,
-    /// Reference to an immutable definition in the session-start snapshot.
-    pub initial_monitoring_profile_id: u32,
 }
 
 /// A completed session reconstructed from its event log.
@@ -46,8 +42,8 @@ pub struct Session {
     pub end_offset: Duration,
     /// Camera configuration captured by the session-start event.
     pub cameras: Vec<SessionCamera>,
-    /// All monitoring definitions available during this session.
-    pub monitoring_profiles: Vec<MonitoringProfile>,
+    /// Fixed interval between initial scan samples, in milliseconds.
+    pub sample_every_ms: u64,
     /// Camera changes paired with their session-relative offsets.
     pub actions: Vec<(Duration, OperatorAction)>,
 }
@@ -86,15 +82,17 @@ impl Session {
                 actual: session_offset_ms,
             });
         }
-        let (cameras, monitoring_profiles) = match action {
+        let (cameras, sample_every_ms) = match action {
             SessionAction::SessionStarted {
                 cameras,
-                monitoring_profiles,
-            } => (cameras, monitoring_profiles),
+                sample_every_ms,
+            } => (cameras, sample_every_ms),
             _ => return Err(Error::MissingSessionStart),
         };
         let camera_ids = camera_ids(&cameras)?;
-        validate_snapshot(&cameras, &monitoring_profiles)?;
+        if sample_every_ms == 0 {
+            return Err(Error::InvalidSamplingInterval);
+        }
         let mut actions = Vec::new();
         let mut end = None;
         let mut previous_offset_ms = session_offset_ms;
@@ -140,24 +138,6 @@ impl Session {
                         OperatorAction::SetCameraParticipation { camera_id, enabled },
                     ));
                 }
-                SessionAction::MonitoringProfileChanged {
-                    camera_ids: changed,
-                    monitoring_profile_id,
-                } => {
-                    validate_change(
-                        &camera_ids,
-                        &monitoring_profiles,
-                        &changed,
-                        monitoring_profile_id,
-                    )?;
-                    actions.push((
-                        offset,
-                        OperatorAction::SetMonitoringProfile {
-                            camera_ids: changed,
-                            monitoring_profile_id,
-                        },
-                    ));
-                }
                 SessionAction::SessionEnded => end = Some(offset),
             }
         }
@@ -167,7 +147,7 @@ impl Session {
             start_utc_ms,
             end_offset: end.ok_or(Error::MissingSessionEnd)?,
             cameras,
-            monitoring_profiles,
+            sample_every_ms,
             actions,
         })
     }
@@ -190,21 +170,17 @@ pub struct SessionEvent {
     pub action: SessionAction,
 }
 
-/// Persisted session actions; participation and cadence variants affect only sampling.
+/// Persisted session actions; participation changes affect only sampling.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SessionAction {
     SessionStarted {
         cameras: Vec<SessionCamera>,
-        monitoring_profiles: Vec<MonitoringProfile>,
+        sample_every_ms: u64,
     },
     CameraParticipationChanged {
         camera_id: u32,
         enabled: bool,
-    },
-    MonitoringProfileChanged {
-        camera_ids: Vec<u32>,
-        monitoring_profile_id: u32,
     },
     SessionEnded,
 }
@@ -225,43 +201,6 @@ pub fn camera_ids(cameras: &[SessionCamera]) -> Result<HashSet<u32>> {
         }
     }
     Ok(camera_ids)
-}
-
-/// Checks profile definitions and camera references in a session-start snapshot.
-pub fn validate_snapshot(cameras: &[SessionCamera], profiles: &[MonitoringProfile]) -> Result<()> {
-    validate_monitoring_profiles(profiles)?;
-    for camera in cameras {
-        require_profile(profiles, camera.initial_monitoring_profile_id)?;
-    }
-    Ok(())
-}
-
-pub fn validate_change(
-    known_cameras: &HashSet<u32>,
-    profiles: &[MonitoringProfile],
-    changed: &[u32],
-    profile_id: u32,
-) -> Result<()> {
-    require_profile(profiles, profile_id)?;
-    if changed.is_empty() {
-        return Err(Error::EmptyCameraList);
-    }
-    let mut unique = HashSet::new();
-    for &camera_id in changed {
-        require_camera(known_cameras, camera_id)?;
-        if !unique.insert(camera_id) {
-            return Err(Error::DuplicateCamera { camera_id });
-        }
-    }
-    Ok(())
-}
-
-fn require_profile(profiles: &[MonitoringProfile], id: u32) -> Result<()> {
-    if profiles.iter().any(|profile| profile.id == id) {
-        Ok(())
-    } else {
-        Err(crate::profiles::Error::UnknownMonitoring { id }.into())
-    }
 }
 
 fn parse_event(line: String, line_number: usize) -> Result<SessionEvent> {

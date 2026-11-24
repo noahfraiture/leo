@@ -4,10 +4,7 @@ mod error;
 mod model;
 
 pub use error::Error;
-pub use model::{
-    AnalysisProfile, ImageDetailPolicy, ImageSizePolicy, MonitoringProfile,
-    validate_analysis_profiles, validate_monitoring_profiles,
-};
+pub use model::{AnalysisProfile, ImageDetailPolicy, ImageSizePolicy, validate_analysis_profiles};
 
 #[cfg(test)]
 mod tests;

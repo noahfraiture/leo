@@ -30,7 +30,7 @@ LEO_RUN_PAID_OPENAI_TEST=1 LEO_E2E_REAL_OPENAI=1 just test-paid
 
 **Requires:** the local and provider checks pass; the actual H.264 RTSP camera or cameras and intended external storage are available; and the provider request has explicit cost approval.
 
-1. Launch `just app`. In Settings, configure the actual camera or cameras, select the external data root, configure monitoring profiles, named model connections and profiles with their memory/request limits, choose the log level, and confirm the recorder timeout. Checklist review and recording analysis each select a model directly in Analyze; legacy model sets are not used by this flow.
+1. Launch `just app`. In Settings, configure the actual camera or cameras, select the external data root, configure named model connections and profiles with their memory/request limits, choose the log level, and confirm the recorder timeout. Checklist review and recording analysis each select a model directly in Analyze; legacy model sets are not used by this flow.
 2. Save, restart Leo, and confirm Settings shows the intended data path.
 3. Confirm every configured physical preview moves.
 4. Start a session and confirm every configured camera records.
@@ -58,4 +58,4 @@ Hardware being unavailable is `Not run`; it does not invalidate either local che
 
 ## 4. Before customer use: full-day rehearsal
 
-Use the intended cameras and storage for a full working day. Repeatedly start and stop sessions, navigate Settings/Monitor/Analyze, change individual and bulk monitoring profiles and participation, and disconnect/reconnect one camera. On disposable sessions, perform controlled metadata-write failure checks without removing the recording volume. Confirm continued capture where possible, honest last-saved warnings, playable finalized media, discoverable incomplete folders, and the ability to record the next session. Record elapsed duration and any interruptions. Automated local checks do not establish day-long reliability. Provider analysis still needs separate cost approval.
+Use the intended cameras and storage for a full working day. Repeatedly start and stop sessions, navigate Settings/Monitor/Analyze, change camera participation, and disconnect/reconnect one camera. On disposable sessions, perform controlled metadata-write failure checks without removing the recording volume. Confirm continued capture where possible, honest last-saved warnings, playable finalized media, discoverable incomplete folders, and the ability to record the next session. Record elapsed duration and any interruptions. Automated local checks do not establish day-long reliability. Provider analysis still needs separate cost approval.

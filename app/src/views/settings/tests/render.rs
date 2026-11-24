@@ -61,7 +61,6 @@ fn form_composes_all_sections_and_keeps_editable_secrets_local_to_inputs() {
             name: "Camera 1".into(),
             rtsp_url: "rtsp://render-camera.example/stream".into(),
             initially_included_in_analysis: true,
-            initial_monitoring_profile_id: 1,
         }],
         workflow: WorkflowSettings {
             providers: vec![backend::model::ProviderConnection {
@@ -85,7 +84,6 @@ fn form_composes_all_sections_and_keeps_editable_secrets_local_to_inputs() {
         "Storage",
         "Recording",
         "Analysis models",
-        "Monitoring profiles",
         "Resources and evidence",
         "Application",
     ] {

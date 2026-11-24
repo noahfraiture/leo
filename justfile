@@ -48,7 +48,6 @@ test-e2e:
     LEO_E2E_REAL_OPENAI=0 LEO_RUN_PAID_OPENAI_TEST=0 nix develop --command cargo test -p camera --features desktop-e2e --test desktop_e2e editing::desktop_publication_requires_the_current_confirmation_step -- --ignored --exact --nocapture --test-threads=1
     LEO_E2E_REAL_OPENAI=0 LEO_RUN_PAID_OPENAI_TEST=0 nix develop --command cargo test -p camera --features desktop-e2e --test desktop_e2e settings::desktop_settings_typing_survives_delayed_render_and_camera_selection -- --ignored --exact --nocapture --test-threads=1
     LEO_E2E_REAL_OPENAI=0 LEO_RUN_PAID_OPENAI_TEST=0 nix develop --command cargo test -p camera --features desktop-e2e --test desktop_e2e settings::desktop_camera_events_keep_the_other_camera_intact -- --ignored --exact --nocapture --test-threads=1
-    LEO_E2E_REAL_OPENAI=0 LEO_RUN_PAID_OPENAI_TEST=0 nix develop --command cargo test -p camera --features desktop-e2e --test desktop_e2e settings::desktop_profile_removal_rechecks_camera_assignments -- --ignored --exact --nocapture --test-threads=1
     LEO_E2E_REAL_OPENAI=0 LEO_RUN_PAID_OPENAI_TEST=0 nix develop --command cargo test -p camera --features desktop-e2e --test desktop_e2e settings::desktop_legacy_reader_events_stay_with_their_model -- --ignored --exact --nocapture --test-threads=1
 
 # Run all three real-OpenAI checks only after explicit caller opt-in.

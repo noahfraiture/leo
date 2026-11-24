@@ -34,17 +34,12 @@ pub fn CameraSettingsSection() -> Element {
                             .field_errors
                             .get(&SettingsField::CameraRtspUrl(id))
                             .cloned();
-                        let cadence_error = page
-                            .field_errors
-                            .get(&SettingsField::CameraMonitoringProfile(id))
-                            .cloned();
-                        (camera, name_error, url_error, cadence_error)
+                        (camera, name_error, url_error)
                     })
             }),
         )
     };
 
-    let profiles = state.read().draft.monitoring_profiles.clone();
     rsx! {
         section {
             class: "rounded-box min-w-0 border border-base-300 p-4",
@@ -91,7 +86,7 @@ pub fn CameraSettingsSection() -> Element {
                 }
             }
 
-            if let Some((camera, name_error, url_error, cadence_error)) = selected {
+            if let Some((camera, name_error, url_error)) = selected {
                 div { key: "{camera.id}", class: "mt-5 flex min-w-0 flex-col gap-4 border-t border-base-300 pt-5",
                     div { class: "flex flex-wrap items-center justify-between gap-2",
                         div {
@@ -196,41 +191,6 @@ pub fn CameraSettingsSection() -> Element {
                             },
                         }
                         "Initially include in analysis"
-                    }
-
-                    div { class: "flex flex-col gap-1",
-                        label {
-                            class: "text-sm font-medium",
-                            r#for: "camera-{camera.id}-sample-every",
-                            "Initial monitoring profile"
-                        }
-                        select {
-                            id: "camera-{camera.id}-sample-every",
-                            class: "select select-bordered w-full",
-                            value: "{camera.initial_monitoring_profile_id}",
-                            onchange: move |event| {
-                                if let Some(camera) = state
-                                    .write()
-                                    .draft
-                                    .cameras
-                                    .iter_mut()
-                                    .find(|draft| draft.id == camera.id)
-                                {
-                                    camera.initial_monitoring_profile_id = event.value().parse().unwrap_or(0);
-                                }
-                            },
-                            option { value: "0", selected: camera.initial_monitoring_profile_id == 0, "Select a monitoring profile" }
-                            for profile in profiles {
-                                option { value: "{profile.id}", selected: camera.initial_monitoring_profile_id == profile.id, "{profile.name}" }
-                            }
-                        }
-                        if let Some(ref error) = cadence_error {
-                            p {
-                                id: "camera-{camera.id}-sample-every-error",
-                                class: "text-error text-sm",
-                                "{error}"
-                            }
-                        }
                     }
                 }
             }

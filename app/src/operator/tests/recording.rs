@@ -153,14 +153,12 @@ fn camera_settings() -> Vec<CameraSettings> {
             name: "Salon 1".into(),
             rtsp_url: "rtsp://camera-one.example/live".into(),
             initially_included_in_analysis: true,
-            initial_monitoring_profile_id: 1,
         },
         CameraSettings {
             id: 2,
             name: "Salon 2".into(),
             rtsp_url: "rtsp://camera-two.example/live".into(),
             initially_included_in_analysis: false,
-            initial_monitoring_profile_id: 2,
         },
     ]
 }
@@ -210,9 +208,6 @@ async fn start_actions_stop_reload_and_discovery_preserve_durable_order() {
 
     assert!(matches!(workflow.session, SessionRunState::Active { .. }));
     workflow
-        .set_monitoring_profile(vec![2], 3)
-        .expect("cadence should be durably updated");
-    workflow
         .set_participation(2, true)
         .expect("participation should be durably updated");
 
@@ -240,22 +235,13 @@ async fn start_actions_stop_reload_and_discovery_preserve_durable_order() {
     let session = Session::load(&events_path).expect("completed events should reload");
     assert_eq!(
         session.actions,
-        vec![
-            (
-                session.actions[0].0,
-                OperatorAction::SetMonitoringProfile {
-                    camera_ids: vec![2],
-                    monitoring_profile_id: 3
-                },
-            ),
-            (
-                session.actions[1].0,
-                OperatorAction::SetCameraParticipation {
-                    camera_id: 2,
-                    enabled: true,
-                },
-            ),
-        ]
+        vec![(
+            session.actions[0].0,
+            OperatorAction::SetCameraParticipation {
+                camera_id: 2,
+                enabled: true,
+            },
+        ),]
     );
 
     let reloaded = harness.workflow();
@@ -473,14 +459,14 @@ async fn recorder_channel_closure_during_finalization_keeps_future_starts_unavai
 
 #[tokio::test]
 async fn unavailable_start_metadata_preserves_capture_and_allows_the_next_session() {
-    for invalid_profiles in [false, true] {
+    for invalid_participation in [false, true] {
         let harness = Harness::new();
         let mut workflow = harness.workflow();
         let mut request = workflow.begin_start(START_UTC_MS).unwrap();
         let directory = request.directory.clone();
         let media = directory.join("recordings/camera-1/retained.mkv");
-        if invalid_profiles {
-            request.metadata_error = Some("invalid monitoring configuration".into());
+        if invalid_participation {
+            request.metadata_error = Some("invalid initial participation".into());
         }
         let captured = media.clone();
         let events_path = request.events_path.clone();
@@ -488,7 +474,7 @@ async fn unavailable_start_metadata_preserves_capture_and_allows_the_next_sessio
             request,
             async move {
                 fs::write(&captured, b"captured bytes").unwrap();
-                if !invalid_profiles {
+                if !invalid_participation {
                     fs::write(events_path, b"occupied").unwrap();
                 }
                 Ok(())
@@ -530,7 +516,7 @@ async fn capture_fault_after_metadata_failure_still_claims_cleanup_once() {
     let harness = Harness::new();
     let mut workflow = harness.workflow();
     let mut request = workflow.begin_start(START_UTC_MS).unwrap();
-    request.metadata_error = Some("monitoring unavailable".into());
+    request.metadata_error = Some("participation unavailable".into());
     let outcome = run_start_session_with(request, std::future::ready(Ok(())), |_| true).await;
     apply_start_outcome(&mut workflow, outcome);
     let fault = RecorderEvent::Faulted {
@@ -638,52 +624,40 @@ async fn completion_marker_failure_retains_recording_and_allows_a_new_session() 
 #[tokio::test]
 async fn failed_metadata_append_preserves_last_saved_selections_and_recording() {
     let harness = Harness::new();
-    for participation in [false, true] {
-        let mut workflow = harness.workflow();
-        let request = workflow
-            .begin_start(START_UTC_MS + i64::from(participation))
-            .unwrap();
-        let directory = request.directory.clone();
-        let outcome = run_start_session_with(request, std::future::ready(Ok(())), |_| true).await;
-        apply_start_outcome(&mut workflow, outcome);
-        let SessionRunState::Active {
-            controller: Some(controller),
+    let mut workflow = harness.workflow();
+    let request = workflow.begin_start(START_UTC_MS).unwrap();
+    let directory = request.directory.clone();
+    let outcome = run_start_session_with(request, std::future::ready(Ok(())), |_| true).await;
+    apply_start_outcome(&mut workflow, outcome);
+    let SessionRunState::Active {
+        controller: Some(controller),
+        ..
+    } = &mut workflow.session
+    else {
+        panic!("active writer required")
+    };
+    controller.fail_writes_for_test().unwrap();
+    assert!(workflow.set_participation(2, true).is_err());
+    assert!(matches!(
+        workflow.session,
+        SessionRunState::Active {
+            controller: None,
             ..
-        } = &mut workflow.session
-        else {
-            panic!("active writer required")
-        };
-        controller.fail_writes_for_test().unwrap();
-        let result = if participation {
-            workflow.set_participation(2, true)
-        } else {
-            workflow.set_monitoring_profile(vec![1, 2], 3)
-        };
-        assert!(result.is_err());
-        assert!(matches!(
-            workflow.session,
-            SessionRunState::Active {
-                controller: None,
-                ..
-            }
-        ));
-        assert_eq!(workflow.cameras[0].active_monitoring_profile_id, 1);
-        assert_eq!(workflow.cameras[1].active_monitoring_profile_id, 2);
-        assert!(!workflow.cameras[1].participating);
-        assert!(
-            workflow
-                .cameras
-                .iter()
-                .all(|camera| camera.recorder_status
-                    == backend::recording::RecorderStatus::Recording)
-        );
-        assert!(workflow.set_monitoring_profile(vec![1], 2).is_err());
-        let request = workflow.begin_stop().unwrap();
-        let outcome = run_stop_session_with(request, std::future::ready(Ok(Vec::new()))).await;
-        apply_stop_outcome(&mut workflow, outcome);
-        assert!(matches!(workflow.session, SessionRunState::Idle));
-        assert!(!directory.join("recording-complete").exists());
-    }
+        }
+    ));
+    assert!(!workflow.cameras[1].participating);
+    assert!(
+        workflow
+            .cameras
+            .iter()
+            .all(|camera| camera.recorder_status == backend::recording::RecorderStatus::Recording)
+    );
+    assert!(workflow.set_participation(1, false).is_err());
+    let request = workflow.begin_stop().unwrap();
+    let outcome = run_stop_session_with(request, std::future::ready(Ok(Vec::new()))).await;
+    apply_stop_outcome(&mut workflow, outcome);
+    assert!(matches!(workflow.session, SessionRunState::Idle));
+    assert!(!directory.join("recording-complete").exists());
     harness.shutdown();
 }
 

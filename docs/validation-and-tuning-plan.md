@@ -45,13 +45,13 @@ Use the actual macOS application. Record each case as Pass, Fail, or Not run, wi
 | Area | Evidence to collect |
 | --- | --- |
 | Settings | Create, edit, select, save, and reload both kinds of profiles. Reject invalid values clearly. A broken optional analysis configuration must not prevent recording. |
-| Monitor | Change individual and bulk monitoring profiles and participation during capture. Confirm badges and the event log agree, including same-time changes and different profiles with the same cadence. |
+| Monitor | Change camera participation during capture. Confirm the displayed inclusion and recorded event agree. |
 | Capture independence | Preview failure, analysis configuration problems, and controlled metadata-write failure leave capture running where the recording backend is healthy. UI shows the last saved metadata honestly, and Stop remains usable. |
 | Stop and recovery | Finalized media plays. Metadata-only stop failure leaves its folder discoverable and allows a new session. A true capture/storage fault is not represented as a normal completed recording. |
 | Analyze | Choose a profile, see its resolved parameters in results, interrupt and resume from a durable checkpoint, and start a separate analysis. Resume still works after the selected saved profile is edited or removed. Test on copies. |
 | Reconnect and restart | One camera reconnects while the other continues. Segments remain playable with gaps represented honestly. Relaunch preserves completed sessions and analysis. |
 
-Then perform an **8-12 hour rehearsal** with the intended cameras and storage, if available. Include at least one two-hour recording and roughly 8-12 start/stop cycles, periodic navigation, profile changes, participation changes, and a controlled camera reconnect. Check free space, process memory/CPU, recording continuity, segment durations, finalization, and the ability to record the next session. Verify representative media throughout and decode/probe every completed recording for errors.
+Then perform an **8-12 hour rehearsal** with the intended cameras and storage, if available. Include at least one two-hour recording and roughly 8-12 start/stop cycles, periodic navigation, participation changes, and a controlled camera reconnect. Check free space, process memory/CPU, recording continuity, segment durations, finalization, and the ability to record the next session. Verify representative media throughout and decode/probe every completed recording for errors.
 
 Run metadata failures only against disposable sessions using the existing test injection mechanism. Do not remove or damage the real recording volume. Physical power-loss and forced storage-removal drills are outside this campaign. If cameras or storage are unavailable, run the same duration with local fixture streams and report physical validation as Not run.
 
@@ -61,7 +61,7 @@ The desktop tests and rehearsal share ports and application resources, so sequen
 
 Inventory available local recordings and `camera/fixtures`. Prefer 12-20 genuinely distinct recordings or exercise episodes, including several longer sessions. This is a target, not a prerequisite to fabricate data or a claim that enough material already exists. Record actual diversity and limitations.
 
-Include clear actions, rapid actions, static scenes, unrelated activity, occlusion, difficult lighting, multiple cameras, missing-camera intervals, participation boundaries, and monitoring-profile changes. Include negative controls with no relevant exercise action. Generated visual fixtures test mechanics and simple recognition; they do not establish real exercise accuracy.
+Include clear actions, rapid actions, static scenes, unrelated activity, occlusion, difficult lighting, multiple cameras, missing-camera intervals and participation boundaries. Include negative controls with no relevant exercise action. Generated visual fixtures test mechanics and simple recognition; they do not establish real exercise accuracy.
 
 Before looking at model results, create a reference sheet from direct video inspection: visible actions, time intervals, checklist coverage/order, and what cannot be observed. Do not infer hidden safety-critical actions or mark them complete from plausibility. Empty observations can be correct on negative controls. Audit existing paid-test assertions for this distinction before relying on them.
 
@@ -80,7 +80,7 @@ Add a small evaluation entry point that reuses the production sampling, batch pl
 - Per-request token usage, duration, completion status, provider request ID when available, retry history, and estimated cost. Capture usage even when parsing fails. Never log credentials or raw image request bodies.
 - A durable campaign ledger and per-run checkpoints. Each independent repeat starts fresh; resuming an interrupted run is not counted as a new repeat. Missing usage is unknown, not zero.
 
-For cadence comparisons, use disposable evaluation session copies with independent, valid metadata and immutable copies of the source media. Preserve camera timing, gaps, participation, and profile-change boundaries while substituting the intended sampling intervals. Record source checksums and the transformation. Never rewrite source events or media. Share the production validators and planner; do not implement an alternate sampling algorithm. Account for disk space before copying.
+For cadence comparisons, use disposable evaluation session copies with independent, valid metadata and immutable copies of the source media. Preserve camera timing, gaps and participation boundaries while substituting the intended sampling intervals. Record source checksums and the transformation. Never rewrite source events or media. Share the production validators and planner; do not implement an alternate sampling algorithm. Account for disk space before copying.
 
 Record exact source revision, source hashes, checklist/prompt hash, fully resolved profiles, pricing snapshot, and planned batch ranges for every run. A change to any of them requires a separate run. Persist enough diagnostics to reproduce a failed case without embedding secrets.
 

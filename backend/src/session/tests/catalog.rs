@@ -12,24 +12,23 @@ const VALID_ID: &str = "5a660250-36fc-4c2b-93fa-b04247bdad20";
 
 fn events(session_id: &str, start_utc_ms: i64, ended: bool) -> String {
     let mut events = vec![json!({
-        "schema_version": 2,
+        "schema_version": 3,
         "sequence": 0,
         "session_id": session_id,
         "utc_ms": start_utc_ms,
         "session_offset_ms": 0,
         "action": {
-            "type": "session_started", "monitoring_profiles": crate::tests::monitoring_profiles(),
+            "type": "session_started", "sample_every_ms": 1000,
             "cameras": [{
                 "camera_id": 1,
                 "name": "Front",
-                "enabled": true,
-                "initial_monitoring_profile_id": 1_000
+                "enabled": true
             }]
         }
     })];
     if ended {
         events.push(json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "sequence": 1,
             "session_id": session_id,
             "utc_ms": start_utc_ms + 1_000,

@@ -167,12 +167,8 @@ impl RenderHarness {
         request
             .prepare_storage()
             .expect("fixture storage should be created");
-        let controller = SessionController::create(
-            request.events_path,
-            request.session_cameras,
-            crate::test_monitoring_profiles(),
-        )
-        .expect("active render controller should be created");
+        let controller = SessionController::create(request.events_path, request.session_cameras)
+            .expect("active render controller should be created");
         self.operator_mut()
             .finish_start(directory.clone(), Some(controller));
         directory
@@ -226,14 +222,12 @@ pub fn camera_settings() -> Vec<CameraSettings> {
             name: "Salon 1".into(),
             rtsp_url: "rtsp://camera-one.example/live".into(),
             initially_included_in_analysis: true,
-            initial_monitoring_profile_id: 1,
         },
         CameraSettings {
             id: 42,
             name: "Salon 2".into(),
             rtsp_url: "rtsp://camera-two.example/live".into(),
             initially_included_in_analysis: false,
-            initial_monitoring_profile_id: 2,
         },
     ]
 }

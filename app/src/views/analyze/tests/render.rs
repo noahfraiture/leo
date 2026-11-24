@@ -108,23 +108,22 @@ fn write_completed_session(
         .expect("render session directories should be created");
     let events = [
         json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "sequence": 0,
             "session_id": session_id,
             "utc_ms": start_utc_ms,
             "session_offset_ms": 0,
             "action": {
-                "type": "session_started", "monitoring_profiles": crate::test_monitoring_profiles(),
+                "type": "session_started", "sample_every_ms": 1000,
                 "cameras": [{
                     "camera_id": 17,
                     "name": "Salon 1",
-                    "enabled": true,
-                    "initial_monitoring_profile_id": 1
+                    "enabled": true
                 }]
             }
         }),
         json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "sequence": 1,
             "session_id": session_id,
             "utc_ms": start_utc_ms + 4_000,

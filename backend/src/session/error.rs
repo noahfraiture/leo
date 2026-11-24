@@ -2,9 +2,6 @@ use uuid::Uuid;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error(transparent)]
-    Profile(#[from] crate::profiles::Error),
-
     #[error("session event I/O failed")]
     Io(#[from] std::io::Error),
 
@@ -63,8 +60,8 @@ pub enum Error {
     #[error("camera ID must be non-zero")]
     ZeroCameraId,
 
-    #[error("camera {camera_id} has an invalid sampling interval")]
-    InvalidSamplingInterval { camera_id: u32 },
+    #[error("session sampling interval must be positive")]
+    InvalidSamplingInterval,
 
     #[error("unknown camera {camera_id} in session action")]
     UnknownCamera { camera_id: u32 },

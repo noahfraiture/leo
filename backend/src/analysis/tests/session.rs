@@ -62,23 +62,22 @@ fn write_session(directory: &Path, end_offset_ms: u64) {
         .expect("recording directory should be created");
     let events = [
         json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "sequence": 0,
             "session_id": SESSION_ID,
             "utc_ms": START_UTC_MS,
             "session_offset_ms": 0,
             "action": {
-                "type": "session_started", "monitoring_profiles": crate::tests::monitoring_profiles(),
+                "type": "session_started", "sample_every_ms": 1000,
                 "cameras": [{
                     "camera_id": 1,
                     "name": "Camera 1",
-                    "enabled": true,
-                    "initial_monitoring_profile_id": 1_000
+                    "enabled": true
                 }]
             }
         }),
         json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "sequence": 1,
             "session_id": SESSION_ID,
             "utc_ms": START_UTC_MS + i64::try_from(end_offset_ms).unwrap(),

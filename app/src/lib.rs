@@ -40,17 +40,6 @@ fn test_openai_config() -> backend::analysis::OpenAiConfig {
     }
 }
 
-#[cfg(test)]
-fn test_monitoring_profiles() -> Vec<backend::profiles::MonitoringProfile> {
-    (1..=3)
-        .map(|id| backend::profiles::MonitoringProfile {
-            id,
-            name: format!("Profile {id}"),
-            sample_every_ms: u64::from(id) * 1000,
-        })
-        .collect()
-}
-
 #[cfg(all(test, feature = "paid-openai-evaluations"))]
 fn test_analysis_profile(max_images: usize, overlap: usize) -> backend::profiles::AnalysisProfile {
     backend::profiles::AnalysisProfile {
@@ -121,8 +110,6 @@ fn test_settings(
     settings::Settings {
         next_camera_id: cameras.iter().map(|camera| camera.id).max().unwrap_or(0) + 1,
         cameras,
-        monitoring_profiles: test_monitoring_profiles(),
-        next_monitoring_profile_id: 4,
         workflow: test_workflow(openai, max_images, overlap),
         ..settings::Settings::default()
     }

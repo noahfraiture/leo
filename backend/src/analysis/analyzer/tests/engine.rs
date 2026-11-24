@@ -30,23 +30,22 @@ use super::{
 
 const SESSION_START_UTC_MS: i64 = 1_786_204_800_000;
 
-fn session(cameras: Vec<SessionCamera>) -> Session {
+fn session(sample_every_ms: u64, cameras: Vec<SessionCamera>) -> Session {
     Session {
         id: Uuid::from_u128(1),
         start_utc_ms: SESSION_START_UTC_MS,
         end_offset: Duration::from_secs(5),
         cameras,
-        monitoring_profiles: crate::tests::monitoring_profiles(),
+        sample_every_ms,
         actions: Vec::new(),
     }
 }
 
-fn camera(id: u32, enabled: bool, sample_every_secs: u64) -> SessionCamera {
+fn camera(id: u32, enabled: bool) -> SessionCamera {
     SessionCamera {
         id,
         name: format!("Camera {id}"),
         enabled,
-        initial_monitoring_profile_id: (sample_every_secs * 1000) as u32,
     }
 }
 
@@ -90,7 +89,7 @@ fn fingerprint_plan(path: PathBuf) -> Vec<FrameSet> {
 async fn resume_analyzer(checkpoint: PathBuf, frame_sets_per_batch: usize) -> Analyzer {
     Analyzer::resume(
         vec![covering_segment(1)],
-        session(vec![camera(1, true, 2)]),
+        session(2000, vec![camera(1, true)]),
         "Start the exercise".into(),
         crate::tests::analysis_profile(frame_sets_per_batch, 0),
         checkpoint,
@@ -218,7 +217,7 @@ async fn initial_checkpoint_exists_before_provider_or_extraction_failure() {
     let recorded_model = extraction_model.clone();
     let mut extraction_analyzer = Analyzer::resume(
         vec![segment(1, 0, 5_000, invalid_segment)],
-        session(vec![camera(1, true, 2)]),
+        session(2000, vec![camera(1, true)]),
         "Start the exercise".into(),
         crate::tests::analysis_profile(2, 0),
         extraction_checkpoint.clone(),
@@ -361,7 +360,7 @@ async fn full_local_ffmpeg_and_model_pipeline_uses_the_existing_fixture() {
     );
     let recorded_model = model.clone();
     let agent = Agent::new(model);
-    let mut exercise = session(vec![camera(1, true, 1), camera(2, true, 1)]);
+    let mut exercise = session(1000, vec![camera(1, true), camera(2, true)]);
     exercise.end_offset = Duration::from_secs(2);
     let mut analyzer = Analyzer::resume(
         vec![
@@ -430,7 +429,7 @@ async fn full_local_ffmpeg_pipeline_resumes_with_previous_response_and_next_fram
         segment(1, 0, 5_000, fixture_path()),
         segment(2, 0, 5_000, fixture_path()),
     ];
-    let mut first_session = session(vec![camera(1, true, 1), camera(2, true, 1)]);
+    let mut first_session = session(1000, vec![camera(1, true), camera(2, true)]);
     first_session.end_offset = Duration::from_secs(4);
     let mut first_analyzer = Analyzer::resume(
         segments.clone(),
@@ -450,7 +449,7 @@ async fn full_local_ffmpeg_pipeline_resumes_with_previous_response_and_next_fram
     assert!(checkpoint.exists());
     drop(first_analyzer);
 
-    let mut resumed_session = session(vec![camera(1, true, 1), camera(2, true, 1)]);
+    let mut resumed_session = session(1000, vec![camera(1, true), camera(2, true)]);
     resumed_session.end_offset = Duration::from_secs(4);
     let mut resumed = Analyzer::resume(
         segments,
@@ -512,7 +511,7 @@ async fn full_local_ffmpeg_pipeline_resumes_with_previous_response_and_next_fram
 async fn resume_rejects_changed_checklist_plan_batching_or_warnings() {
     let directory = tempfile::tempdir().expect("temporary directory should be created");
     let checkpoint = directory.path().join("analysis.json");
-    let exercise = || session(vec![camera(1, true, 2), camera(2, false, 1)]);
+    let exercise = || session(2000, vec![camera(1, true), camera(2, false)]);
     Analyzer::resume(
         vec![covering_segment(1)],
         exercise(),
@@ -636,7 +635,7 @@ fn fingerprint_changes_when_only_overlap_changes() {
 #[tokio::test]
 async fn resume_plans_overlapping_batches_with_one_final_partial_batch() {
     let directory = tempfile::tempdir().expect("temporary directory should be created");
-    let mut exercise = session(vec![camera(1, true, 1)]);
+    let mut exercise = session(1000, vec![camera(1, true)]);
     exercise.end_offset = Duration::from_secs(10);
     let analyzer = Analyzer::resume(
         vec![segment(1, 0, 10_000, fixture_path())],
@@ -664,7 +663,7 @@ async fn resume_rebuilds_the_canonical_plan_and_zero_overlap_batches() {
     let checkpoint = directory.path().join("analysis.json");
     let analyzer = Analyzer::resume(
         vec![covering_segment(1)],
-        session(vec![camera(1, true, 2), camera(2, false, 1)]),
+        session(2000, vec![camera(1, true), camera(2, false)]),
         "Start the exercise".into(),
         crate::tests::analysis_profile(2, 0),
         checkpoint.clone(),
@@ -709,7 +708,7 @@ async fn resume_rejects_overlap_equal_to_batch_size() {
 
     let result = Analyzer::resume(
         vec![covering_segment(1)],
-        session(vec![camera(1, true, 1)]),
+        session(1000, vec![camera(1, true)]),
         "Start the exercise".into(),
         crate::tests::analysis_profile(2, 2),
         directory.path().join("analysis.json"),
@@ -725,7 +724,7 @@ async fn resume_rejects_an_empty_merged_plan() {
 
     let result = Analyzer::resume(
         Vec::new(),
-        session(vec![camera(1, true, 1)]),
+        session(1000, vec![camera(1, true)]),
         "Start the exercise".into(),
         crate::tests::analysis_profile(2, 0),
         directory.path().join("analysis.json"),

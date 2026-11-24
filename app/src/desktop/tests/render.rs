@@ -47,7 +47,6 @@ fn settings_snapshot(root: &Path) -> (SettingsStore, ResolvedSettings) {
             name: "Camera 1".into(),
             rtsp_url: "rtsp://loaded-camera.example/stream".into(),
             initially_included_in_analysis: true,
-            initial_monitoring_profile_id: 1,
         }],
         data_root: Some(root.join("loaded-data")),
         workflow: {

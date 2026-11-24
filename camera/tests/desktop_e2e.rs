@@ -8,7 +8,7 @@ use std::{
 use backend::{
     analysis::{JobState, RunStage, RunStore},
     recording::list_segments,
-    session::{OperatorAction, list_sessions},
+    session::list_sessions,
 };
 use serde_json::{Value, json};
 
@@ -181,12 +181,7 @@ fn run_operator_flow(scenario: &str) {
         .sessions;
     assert_eq!(sessions.len(), 1, "expected one completed E2E session");
     let stored = &sessions[0];
-    assert!(stored.session.actions.iter().any(|(_, action)| {
-        matches!(
-            action,
-            OperatorAction::SetMonitoringProfile { camera_ids, monitoring_profile_id: 2 } if camera_ids == &[1]
-        )
-    }));
+    assert_eq!(stored.session.sample_every_ms, 1_000);
 
     let marker = fs::symlink_metadata(stored.directory.join("recording-complete"))
         .expect("read E2E completion marker");
@@ -486,7 +481,6 @@ fn desktop_recording_remains_usable_without_preview() {
     let interrupted = &catalog.incomplete[0];
     let events =
         fs::read_to_string(interrupted.join("events.jsonl")).expect("read last saved events");
-    assert!(events.contains("monitoring_profile_changed"));
     assert!(events.contains("camera_participation_changed"));
     assert!(!events.contains("session_ended"));
     let retained =
@@ -565,9 +559,9 @@ fn desktop_settings_file_is_strict_private_and_complete() {
         serde_json::from_value(workflow["models"].clone()).unwrap();
     let sets: Vec<backend::model::ModelSet> =
         serde_json::from_value(workflow["modelSets"].clone()).unwrap();
-    assert_eq!(settings["schemaVersion"], 4);
+    assert_eq!(settings["schemaVersion"], 5);
     assert_eq!(settings["cameras"].as_array().unwrap().len(), 2);
-    assert_eq!(settings.as_object().unwrap().len(), 9);
+    assert_eq!(settings.as_object().unwrap().len(), 7);
     assert_eq!(providers[0].base_url, mock_base_url);
     assert_eq!(models[0].image_limit, 10);
     assert!(sets[0].resolve(&models, &providers).is_ok());

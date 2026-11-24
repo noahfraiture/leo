@@ -17,7 +17,7 @@ pub struct ResolvedSettings {
     pub sessions_root: PathBuf,
     pub logs_root: PathBuf,
     pub recorder_settings: RecorderSettings,
-    pub monitoring_error: Option<String>,
+    pub participation_error: Option<String>,
     pub analysis_error: Option<String>,
 }
 
@@ -85,16 +85,12 @@ impl SettingsStore {
             retry_delay: Duration::from_secs(1),
             stop_timeout: Duration::from_secs(5),
         };
-        let monitoring_error = settings
-            .validate_monitoring()
-            .err()
-            .map(|error| error.to_string());
         Ok(ResolvedSettings {
             settings,
             sessions_root,
             logs_root,
             recorder_settings,
-            monitoring_error,
+            participation_error: None,
             analysis_error: None,
         })
     }
@@ -129,41 +125,21 @@ impl SettingsStore {
                 },
             ])));
         }
-        let mut monitoring_parse_error = None;
+        let mut participation_error = None;
         let mut analysis_parse_error = None;
         if let Some(object) = value.as_object_mut() {
-            // Optional sections decode independently. Empty replacements disable the affected feature.
-            for (key, replacement, valid) in [
-                (
-                    "monitoringProfiles",
-                    serde_json::json!([]),
-                    object.get("monitoringProfiles").is_some_and(|v| {
-                        serde_json::from_value::<Vec<backend::profiles::MonitoringProfile>>(
-                            v.clone(),
-                        )
-                        .is_ok()
-                    }),
-                ),
-                (
-                    "workflow",
+            if !object.get("workflow").is_some_and(|value| {
+                serde_json::from_value::<super::WorkflowSettings>(value.clone()).is_ok()
+            }) {
+                analysis_parse_error = Some(
+                    "Invalid workflow section in Settings; correct it before using this feature."
+                        .into(),
+                );
+                object.insert(
+                    "workflow".into(),
                     serde_json::to_value(super::WorkflowSettings::default())
                         .expect("default workflow serializes"),
-                    object.get("workflow").is_some_and(|v| {
-                        serde_json::from_value::<super::WorkflowSettings>(v.clone()).is_ok()
-                    }),
-                ),
-            ] {
-                if !valid {
-                    let message = Some(format!(
-                        "Invalid {key} section in Settings; correct it before using this feature."
-                    ));
-                    if key == "monitoringProfiles" {
-                        monitoring_parse_error = message;
-                    } else {
-                        analysis_parse_error = message;
-                    }
-                    object.insert(key.into(), replacement);
-                }
+                );
             }
             if let Some(cameras) = object
                 .get_mut("cameras")
@@ -179,23 +155,17 @@ impl SettingsStore {
                             "initiallyIncludedInAnalysis".into(),
                             serde_json::json!(false),
                         );
-                        monitoring_parse_error = Some("Invalid initiallyIncludedInAnalysis in Settings; correct it before enabling monitoring metadata.".into());
+                        participation_error = Some("Invalid initiallyIncludedInAnalysis in Settings; correct it before enabling participation metadata.".into());
                     }
                 }
-            }
-            if !object
-                .get("nextMonitoringProfileId")
-                .is_some_and(|v| v.as_u64().is_some_and(|id| u32::try_from(id).is_ok()))
-            {
-                object.insert("nextMonitoringProfileId".into(), serde_json::json!(0));
             }
         }
         let settings = serde_json::from_value(value).map_err(|_| Error::ParseSettings {
             path: self.settings_path.clone(),
         })?;
         let mut resolved = self.resolve(settings)?;
-        resolved.monitoring_error = monitoring_parse_error.or(resolved.monitoring_error);
-        resolved.analysis_error = analysis_parse_error.or(resolved.analysis_error);
+        resolved.participation_error = participation_error;
+        resolved.analysis_error = analysis_parse_error;
         prepare_directories(&resolved, &self.settings_path)?;
         Ok(Some(resolved))
     }

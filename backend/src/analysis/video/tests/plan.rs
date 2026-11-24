@@ -28,9 +28,8 @@ fn session(
             id: 1,
             name: "Front".into(),
             enabled,
-            initial_monitoring_profile_id: sample_every.as_millis() as u32,
         }],
-        monitoring_profiles: crate::tests::monitoring_profiles(),
+        sample_every_ms: sample_every.as_millis() as u64,
         actions,
     }
 }
@@ -41,16 +40,6 @@ fn participation(offset_secs: u64, enabled: bool) -> (Duration, OperatorAction) 
         OperatorAction::SetCameraParticipation {
             camera_id: 1,
             enabled,
-        },
-    )
-}
-
-fn interval(offset_secs: u64, sample_every_secs: u64) -> (Duration, OperatorAction) {
-    (
-        Duration::from_secs(offset_secs),
-        OperatorAction::SetMonitoringProfile {
-            camera_ids: vec![1],
-            monitoring_profile_id: (sample_every_secs * 1000) as u32,
         },
     )
 }
@@ -115,28 +104,17 @@ fn operator_changes_define_the_sampling_schedule() {
             expected_secs: &[0, 5, 8],
         },
         Case {
-            name: "cadence changed",
-            initially_enabled: true,
-            sample_every_secs: 3,
-            actions: vec![interval(4, 2)],
-            expected_secs: &[0, 3, 4, 6, 8],
-        },
-        Case {
             name: "same-offset changes applied together",
             initially_enabled: true,
             sample_every_secs: 5,
-            actions: vec![
-                participation(5, false),
-                interval(5, 2),
-                participation(5, true),
-            ],
-            expected_secs: &[0, 5, 7, 9],
+            actions: vec![participation(3, false), participation(3, true)],
+            expected_secs: &[0, 5],
         },
         Case {
             name: "repeated values are no-ops",
             initially_enabled: true,
             sample_every_secs: 4,
-            actions: vec![participation(3, true), interval(5, 4)],
+            actions: vec![participation(3, true)],
             expected_secs: &[0, 4, 8],
         },
         Case {
@@ -171,11 +149,7 @@ fn periods_are_normalized_with_disabled_time_as_a_gap() {
         true,
         Duration::from_secs(2),
         Duration::from_secs(12),
-        vec![
-            interval(3, 1),
-            participation(6, false),
-            participation(8, true),
-        ],
+        vec![participation(6, false), participation(8, true)],
     );
 
     let schedule = SamplingSchedule::from_session(&session, 1).expect("schedule should be built");
@@ -185,18 +159,13 @@ fn periods_are_normalized_with_disabled_time_as_a_gap() {
         vec![
             SamplingPeriod {
                 start: Duration::ZERO,
-                end: Duration::from_secs(3),
-                sample_every: Duration::from_secs(2),
-            },
-            SamplingPeriod {
-                start: Duration::from_secs(3),
                 end: Duration::from_secs(6),
-                sample_every: Duration::from_secs(1),
+                sample_every: Duration::from_secs(2),
             },
             SamplingPeriod {
                 start: Duration::from_secs(8),
                 end: Duration::from_secs(12),
-                sample_every: Duration::from_secs(1),
+                sample_every: Duration::from_secs(2),
             },
         ]
     );
@@ -480,7 +449,6 @@ fn camera_without_segments_gets_one_full_session_gap() {
         id: 2,
         name: "Side".into(),
         enabled: false,
-        initial_monitoring_profile_id: 1000,
     });
 
     let warnings = recording_gap_warnings(&session, &[segment(1, 0, 5_000)])
@@ -507,45 +475,5 @@ fn frame_sets_reject_duplicate_camera_frames_at_one_offset() {
         let error = FrameSet::from_sequences(sequences)
             .expect_err("one camera may contribute at most one frame per offset");
         assert!(error.to_string().contains("duplicate camera 1 frame"));
-    }
-}
-
-#[test]
-fn profile_identity_controls_restarts_and_same_time_final_state() {
-    for (ids, expected) in [
-        (vec![1000], vec![0, 1000, 2000, 3000]),
-        (vec![99], vec![0, 1000, 1500, 2500, 3500]),
-        (vec![99, 1000], vec![0, 1000, 2000, 3000]),
-    ] {
-        let mut session = session(
-            true,
-            Duration::from_secs(1),
-            Duration::from_secs(4),
-            ids.into_iter()
-                .map(|id| {
-                    (
-                        Duration::from_millis(1500),
-                        OperatorAction::SetMonitoringProfile {
-                            camera_ids: vec![1],
-                            monitoring_profile_id: id,
-                        },
-                    )
-                })
-                .collect(),
-        );
-        session
-            .monitoring_profiles
-            .push(crate::profiles::MonitoringProfile {
-                id: 99,
-                name: "Another profile with the same cadence".into(),
-                sample_every_ms: 1000,
-            });
-        assert_eq!(
-            sample_offsets(&session),
-            expected
-                .into_iter()
-                .map(Duration::from_millis)
-                .collect::<Vec<_>>()
-        );
     }
 }

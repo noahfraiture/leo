@@ -1,6 +1,5 @@
 use std::{collections::HashMap, path::PathBuf};
 
-use backend::profiles::MonitoringProfile;
 use dioxus::prelude::Signal;
 
 use crate::settings::{CameraSettings, LogLevel, Settings, SettingsStore, ValidationError};
@@ -20,8 +19,6 @@ pub struct SettingsDraft {
     pub cameras: Vec<CameraDraft>,
     pub data_root: Option<PathBuf>,
     pub recorder_timeout_secs: String,
-    pub monitoring_profiles: Vec<MonitoringProfileDraft>,
-    pub next_monitoring_profile_id: u32,
     pub workflow: crate::settings::WorkflowSettings,
     pub log_level: LogLevel,
 }
@@ -33,7 +30,6 @@ pub struct CameraDraft {
     pub name: String,
     pub rtsp_url: String,
     pub initially_included_in_analysis: bool,
-    pub initial_monitoring_profile_id: u32,
 }
 
 /// A form field that can receive a sanitized validation message.
@@ -41,7 +37,6 @@ pub struct CameraDraft {
 pub enum SettingsField {
     CameraName(u32),
     CameraRtspUrl(u32),
-    CameraMonitoringProfile(u32),
     DataRoot,
     RecorderTimeout,
     /// Stable model identity, or None for a shared execution/evidence policy field.
@@ -56,7 +51,6 @@ pub fn camera_has_error(errors: &HashMap<SettingsField, String>, camera_id: u32)
     [
         SettingsField::CameraName(camera_id),
         SettingsField::CameraRtspUrl(camera_id),
-        SettingsField::CameraMonitoringProfile(camera_id),
     ]
     .iter()
     .any(|field| errors.contains_key(field))
@@ -109,11 +103,6 @@ impl SettingsPageState {
             name: format!("Camera {id}"),
             rtsp_url: String::new(),
             initially_included_in_analysis: true,
-            initial_monitoring_profile_id: self
-                .draft
-                .monitoring_profiles
-                .first()
-                .map_or(0, |profile| profile.id),
         });
         self.selected_camera_id = Some(id);
         Some(id)
@@ -137,7 +126,6 @@ impl SettingsPageState {
         for field in [
             SettingsField::CameraName(selected_id),
             SettingsField::CameraRtspUrl(selected_id),
-            SettingsField::CameraMonitoringProfile(selected_id),
         ] {
             self.field_errors.remove(&field);
         }
@@ -179,7 +167,6 @@ impl SettingsPageState {
                 name: camera.name.clone(),
                 rtsp_url: camera.rtsp_url.clone(),
                 initially_included_in_analysis: camera.initially_included_in_analysis,
-                initial_monitoring_profile_id: camera.initial_monitoring_profile_id,
             })
             .collect();
         let recorder_timeout_secs = self
@@ -201,13 +188,6 @@ impl SettingsPageState {
             cameras,
             data_root: self.draft.data_root.clone(),
             recorder_timeout_secs,
-            monitoring_profiles: self
-                .draft
-                .monitoring_profiles
-                .iter()
-                .map(MonitoringProfileDraft::profile)
-                .collect(),
-            next_monitoring_profile_id: self.draft.next_monitoring_profile_id,
             log_level: self.draft.log_level,
             workflow: self.draft.workflow.clone(),
         };
@@ -230,7 +210,6 @@ impl SettingsPageState {
                         SettingsField::RecorderTimeout,
                         "Enter a positive timeout within runtime limits.",
                     ),
-                    ValidationError::Profile(_) | ValidationError::InvalidNextProfileId => continue,
                     ValidationError::UnsupportedSchemaVersion { .. }
                     | ValidationError::InvalidNextCameraId
                     | ValidationError::ZeroCameraId { .. }
@@ -296,17 +275,10 @@ impl From<Settings> for SettingsDraft {
                     name: camera.name,
                     rtsp_url: camera.rtsp_url,
                     initially_included_in_analysis: camera.initially_included_in_analysis,
-                    initial_monitoring_profile_id: camera.initial_monitoring_profile_id,
                 })
                 .collect(),
             data_root: settings.data_root,
             recorder_timeout_secs: settings.recorder_timeout_secs.to_string(),
-            monitoring_profiles: settings
-                .monitoring_profiles
-                .into_iter()
-                .map(MonitoringProfileDraft::from)
-                .collect(),
-            next_monitoring_profile_id: settings.next_monitoring_profile_id,
             log_level: settings.log_level,
             workflow: settings.workflow,
         }
@@ -316,31 +288,3 @@ impl From<Settings> for SettingsDraft {
 #[cfg(test)]
 #[path = "tests/state.rs"]
 mod tests;
-
-/// Editable millisecond cadence, retaining invalid input for inline correction.
-#[derive(Clone, PartialEq, Eq)]
-pub struct MonitoringProfileDraft {
-    pub id: u32,
-    pub name: String,
-    pub sample_every_ms: String,
-}
-
-impl From<MonitoringProfile> for MonitoringProfileDraft {
-    fn from(profile: MonitoringProfile) -> Self {
-        Self {
-            id: profile.id,
-            name: profile.name,
-            sample_every_ms: profile.sample_every_ms.to_string(),
-        }
-    }
-}
-impl MonitoringProfileDraft {
-    /// Invalid numeric input becomes an explicitly invalid profile, never a silent fallback cadence.
-    pub fn profile(&self) -> MonitoringProfile {
-        MonitoringProfile {
-            id: self.id,
-            name: self.name.clone(),
-            sample_every_ms: self.sample_every_ms.parse().unwrap_or(0),
-        }
-    }
-}

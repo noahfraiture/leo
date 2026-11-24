@@ -4,7 +4,6 @@ use super::{
     application::ApplicationSettingsSection,
     camera::CameraSettingsSection,
     models::ModelSettingsSection,
-    profiles::MonitoringProfilesSection,
     recording::RecordingSettingsSection,
     state::{SettingsContext, SettingsPageState, camera_has_error},
     storage::StorageSettingsSection,
@@ -69,7 +68,6 @@ pub fn Settings() -> Element {
                         div { class: "flex min-w-0 flex-col gap-6",
                             StorageSettingsSection {}
                             RecordingSettingsSection {}
-                            MonitoringProfilesSection {}
                             ModelSettingsSection {}
                         }
                     }

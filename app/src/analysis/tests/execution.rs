@@ -106,9 +106,7 @@ fn select_completed_recording(mut operator: Signal<OperatorState>) -> (Uuid, Pat
             id: 1,
             name: "Fixture camera".into(),
             enabled: true,
-            initial_monitoring_profile_id: 1,
         }],
-        crate::test_monitoring_profiles(),
     )
     .unwrap();
     controller

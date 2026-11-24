@@ -23,7 +23,7 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
-    #[error("monitoring metadata is unavailable; recording continues")]
+    #[error("participation metadata is unavailable; recording continues")]
     MetadataUnavailable,
     #[error("Could not open the folder.")]
     OpenFolder(#[source] io::Error),

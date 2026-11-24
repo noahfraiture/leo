@@ -4,13 +4,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use backend::profiles::{MonitoringProfile, validate_monitoring_profiles};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
 use super::{ValidationError, ValidationErrors};
 
-pub const SETTINGS_SCHEMA_VERSION: u32 = 4;
+pub const SETTINGS_SCHEMA_VERSION: u32 = 5;
 
 /// Persisted application configuration edited before runtime services start.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,8 +21,6 @@ pub struct Settings {
     pub cameras: Vec<CameraSettings>,
     pub data_root: Option<PathBuf>,
     pub recorder_timeout_secs: u64,
-    pub monitoring_profiles: Vec<MonitoringProfile>,
-    pub next_monitoring_profile_id: u32,
     pub workflow: super::WorkflowSettings,
     pub log_level: LogLevel,
 }
@@ -37,9 +34,6 @@ pub struct CameraSettings {
     /// Credential-bearing source URL; do not include it in logs or errors.
     pub rtsp_url: String,
     pub initially_included_in_analysis: bool,
-    /// Optional metadata reference; invalid references do not affect capture.
-    #[serde(default, deserialize_with = "profile_reference")]
-    pub initial_monitoring_profile_id: u32,
 }
 
 /// Persisted application logging verbosity.
@@ -74,12 +68,6 @@ impl Default for Settings {
             cameras: Vec::new(),
             data_root: None,
             recorder_timeout_secs: 10,
-            monitoring_profiles: vec![MonitoringProfile {
-                id: 1,
-                name: "Standard".into(),
-                sample_every_ms: 1000,
-            }],
-            next_monitoring_profile_id: 2,
             log_level: LogLevel::Info,
             workflow: super::WorkflowSettings::default(),
         }
@@ -151,43 +139,6 @@ impl Settings {
             Err(ValidationErrors(errors))
         }
     }
-
-    /// Validates monitoring independently so invalid metadata cannot block recording.
-    pub fn validate_monitoring(&self) -> Result<(), ValidationError> {
-        validate_monitoring_profiles(&self.monitoring_profiles)
-            .map_err(ValidationError::Profile)?;
-        if self.next_monitoring_profile_id == 0
-            || self
-                .monitoring_profiles
-                .iter()
-                .any(|p| p.id >= self.next_monitoring_profile_id)
-        {
-            return Err(ValidationError::InvalidNextProfileId);
-        }
-        for camera in &self.cameras {
-            if !self
-                .monitoring_profiles
-                .iter()
-                .any(|p| p.id == camera.initial_monitoring_profile_id)
-            {
-                return Err(ValidationError::Profile(
-                    backend::profiles::Error::UnknownMonitoring {
-                        id: camera.initial_monitoring_profile_id,
-                    },
-                ));
-            }
-        }
-        Ok(())
-    }
-}
-
-// Invalid optional metadata references remain visible as unresolved IDs without rejecting capture settings.
-fn profile_reference<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
-    let value = serde_json::Value::deserialize(deserializer)?;
-    Ok(value
-        .as_u64()
-        .and_then(|id| u32::try_from(id).ok())
-        .unwrap_or(0))
 }
 
 fn valid_rtsp_url(value: &str) -> bool {

@@ -1,37 +1,7 @@
-use super::{
-    AnalysisProfile, ImageSizePolicy, MonitoringProfile, validate_analysis_profiles,
-    validate_monitoring_profiles,
-};
+use super::{AnalysisProfile, ImageSizePolicy, validate_analysis_profiles};
 
 #[test]
-fn profile_validation_covers_identity_limits_and_subsecond_sampling() {
-    let base = MonitoringProfile {
-        id: 1,
-        name: "Motion".into(),
-        sample_every_ms: 500,
-    };
-    validate_monitoring_profiles(std::slice::from_ref(&base)).unwrap();
-    for invalid in [
-        MonitoringProfile {
-            id: 0,
-            ..base.clone()
-        },
-        MonitoringProfile {
-            name: " ".into(),
-            ..base.clone()
-        },
-        MonitoringProfile {
-            sample_every_ms: 0,
-            ..base.clone()
-        },
-    ] {
-        assert!(validate_monitoring_profiles(&[invalid]).is_err());
-    }
-    assert!(validate_monitoring_profiles(&[base.clone(), base.clone()]).is_err());
-    assert!(
-        validate_monitoring_profiles(&[base.clone(), MonitoringProfile { id: 2, ..base }]).is_err()
-    );
-
+fn validates_analysis_profile_limits_and_identity() {
     let base = crate::tests::analysis_profile(8, 2);
     validate_analysis_profiles(std::slice::from_ref(&base)).unwrap();
     for invalid in [

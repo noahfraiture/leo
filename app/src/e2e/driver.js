@@ -45,19 +45,6 @@ const startSession = async () => {
     );
 };
 
-const changeFirstCameraProfile = async () => {
-    const select = await waitFor(() => document.getElementById("monitoring-profile-1"), "camera one monitoring selector");
-    select.value = "1";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-    await sleep(100);
-    (await waitFor(() => button("Apply to all cameras"), "bulk monitoring action")).click();
-    await sleep(100);
-    select.value = "2";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-    await sleep(100);
-    (await waitFor(() => button("Apply to selected camera"), "individual monitoring action")).click();
-};
-
 const stopSession = async () => {
     (await waitFor(() => button("Stop session"), "Stop session button")).click();
     await waitFor(() => document.body.innerText.includes("Session idle"), "idle session", 45000);
@@ -271,7 +258,6 @@ const completeAnalysis = async (playVideo = true) => {
         throw new Error(`Unauthenticated preview request was not rejected: ${publicPreview.status}`);
     }
     await startSession();
-    await changeFirstCameraProfile();
     await sleep(3000);
     await openAnalysis();
     const refresh = await waitFor(() => enabled("session-refresh"), "active recording catalogue refresh");
@@ -343,17 +329,12 @@ const recordWithoutPreview = async () => {
         "preview failure guidance",
     );
     await startSession();
-    await changeFirstCameraProfile();
     (await waitFor(() => button("Exclude from analysis"), "participation control")).click();
     await sleep(2000);
     dioxus.send("inject-metadata-failure");
     await dioxus.recv();
-    const select = document.getElementById("monitoring-profile-1");
-    select.value = "1";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-    await sleep(100);
-    (await waitFor(() => button("Apply to all cameras"), "bulk metadata write")).click();
-    await waitFor(() => document.body.innerText.includes("Last saved"), "last saved metadata warning");
+    (await waitFor(() => button("Include in analysis"), "participation control")).click();
+    await waitFor(() => document.body.innerText.includes("Participation changes could not be saved"), "metadata write failure");
     await sleep(3000);
     if (document.querySelectorAll('[aria-label$="recorder status: Recording"]').length !== 2) {
         throw new Error("Metadata failure interrupted camera recording");
@@ -371,7 +352,6 @@ const recordingRehearsal = async () => {
     await waitForLivePreviews();
     await startSession();
     const started = Date.now();
-    await changeFirstCameraProfile();
     await sleep(30000);
     (await waitFor(() => button("Exclude from analysis"), "participation control")).click();
     await sleep(10000);
@@ -383,7 +363,6 @@ const recordingRehearsal = async () => {
     await stopSession();
     for (let cycle = 0; cycle < 2; cycle++) {
         await startSession();
-        await changeFirstCameraProfile();
         await sleep(10000);
         await stopSession();
     }
@@ -394,21 +373,13 @@ const profileSettings = async (save) => {
     await openSettings();
     await waitFor(() => document.getElementById("settings-log-level")?.value === "info", "initial log-level selection");
     if (save) {
-        (await waitFor(() => button("Add camera"), "add temporary camera")).click();
-        await waitFor(() => document.querySelector('select[id^="camera-"][id$="-sample-every"]')?.value === "1", "initial camera profile selection");
-        (await waitFor(() => button("Remove camera"), "remove temporary camera")).click();
-        (await waitFor(() => button("Add monitoring profile"), "add monitoring profile")).click();
-        await waitFor(() => document.getElementById("monitoring-3-name"), "new monitoring profile");
-        await input(document.getElementById("monitoring-3-name"), "Evaluation slow");
-        await input(document.getElementById("monitoring-3-cadence"), "2000");
         await input(document.getElementById("workflow-policy-memory"), "4096");
         await input(document.getElementById("workflow-policy-concurrent"), "3");
         await input(document.querySelector('[id^="workflow-"][id$="-images"]'), "24");
         (await waitFor(() => button("Save settings"), "save settings")).click();
         await waitFor(() => document.body.innerText.includes("Settings saved."), "saved confirmation");
     }
-    for (const [id, expected] of Object.entries({"monitoring-3-name": "Evaluation slow",
-        "monitoring-3-cadence": "2000", "workflow-policy-memory": "4096", "workflow-policy-concurrent": "3"})) {
+    for (const [id, expected] of Object.entries({"workflow-policy-memory": "4096", "workflow-policy-concurrent": "3"})) {
         await waitFor(() => document.getElementById(id)?.value === expected, `persisted ${id}`);
     }
     await waitFor(() => document.querySelector('[id^="workflow-"][id$="-images"]')?.value === "24", "persisted model image capacity");
@@ -525,30 +496,6 @@ const typeAcrossDelayedRender = async (field, text = "abc") => {
     return field.value;
 };
 
-const queuedProfileRemoval = async () => {
-    await openSettings();
-    const profile = await waitFor(() => document.getElementById("camera-1-sample-every"), "first camera profile");
-    (await waitFor(() => button("Add monitoring profile"), "temporary monitoring profile")).click();
-    const temporaryProfile = await waitFor(() => document.getElementById("monitoring-3-name"), "unassigned monitoring profile");
-    const oldProfileRemove = temporaryProfile.parentElement.parentElement.querySelector("button");
-    if (oldProfileRemove.disabled) throw new Error("Unassigned fixture profile cannot be removed");
-    profile.value = "3";
-    profile.dispatchEvent(new Event("change", { bubbles: true }));
-    await waitFor(() => oldProfileRemove.disabled, "assigned profile is protected");
-    oldProfileRemove.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await sleep(150);
-    if (!document.getElementById("monitoring-3-name")) {
-        throw new Error("A late Remove deleted the newly assigned monitoring profile");
-    }
-    profile.value = "1";
-    profile.dispatchEvent(new Event("change", { bubbles: true }));
-    await waitFor(() => !oldProfileRemove.disabled, "unassigned profile becomes removable again");
-    oldProfileRemove.click();
-    await waitFor(() => !document.getElementById("monitoring-3-name"), "explicitly remove the unassigned profile");
-    (await waitFor(() => button("Save settings"), "profile changes ready to save")).click();
-    await waitFor(() => document.body.innerText.includes("Settings saved."), "profile assignments saved");
-    return "ok\nA queued Remove preserved the assigned profile; explicitly removing it after unassignment preserved both cameras' original profiles";
-};
 
 const settingsText = async () => {
     await openSettings();
@@ -575,8 +522,6 @@ const settingsText = async () => {
     await input(second, "Second camera retained");
     cameraButton(1).click();
     await waitFor(() => document.getElementById("camera-1-name")?.value === firstName, "first camera's retained edit", 5000);
-    await check(document.getElementById("monitoring-1-name"), "monitoring name");
-    await check(document.getElementById("monitoring-1-cadence"), "monitoring cadence", "123");
     await check(document.getElementById("settings-recorder-timeout"), "recorder timeout", "123");
     for (const label of ["Connection name", "Server address", "Display name", "Model identifier", "Set name"]) {
         const field = fieldFor(label);
@@ -599,7 +544,6 @@ const settingsText = async () => {
     await openAnalysis();
     await openSettings();
     await waitFor(() => document.getElementById("camera-1-name")?.value === "abc"
-        && document.getElementById("monitoring-1-name")?.value === "abc"
         && document.getElementById("workflow-fixture-images")?.value === "123", "saved Settings drafts restored after navigation");
     return "ok\nSettings typing survived delayed rendering, camera selection restored its own draft, and edits were saved";
 };
@@ -660,8 +604,6 @@ await (async () => {
         dioxus.send(await settingsText());
     } else if (scenario === "camera-events") {
         dioxus.send(await queuedCameraEvents());
-    } else if (scenario === "profile-events") {
-        dioxus.send(await queuedProfileRemoval());
     } else if (scenario === "model-set-events") {
         dioxus.send(await queuedModelSetEvents());
     } else if (scenario === "checklist-paste-events") {

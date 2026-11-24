@@ -33,7 +33,7 @@ events.jsonl + finalized MKVs + recording-complete
                                       --> original evidence + corrections + human assessment
 ```
 
-Preview and recording make independent RTSP/TCP connections. Preview availability does not establish recording health, and a failed preview does not stop a recorder. Camera participation and cadence are analysis settings only: an excluded camera remains visible and records for the complete active session.
+Preview and recording make independent RTSP/TCP connections. Preview availability does not establish recording health, and a failed preview does not stop a recorder. Camera participation controls analysis sampling. Excluded cameras remain visible and record for the complete active session.
 
 ### Backend Responsibility Boundaries
 
@@ -62,9 +62,9 @@ Leo owns production configuration in one strict, versioned `settings.json`. The 
 | macOS | `~/Library/Application Support/Leo/settings.json` | `~/Library/Application Support/Leo/data/` |
 | Linux | `${XDG_CONFIG_HOME:-$HOME/.config}/leo/settings.json` | `${XDG_DATA_HOME:-$HOME/.local/share}/leo/` |
 
-Settings schema 4 uses camel-case JSON and rejects unknown fields and unsupported versions. No migration is provided. Recording settings remain independent from model configuration. It stores cameras, storage, recorder timeout, logging, monitoring profiles and named model connections/profiles/sets. Camera and monitoring IDs are nonzero, immutable and not reused. Zero cameras is valid.
+Settings schema 5 uses camel-case JSON and rejects unknown fields and unsupported versions. No migration is provided. Recording settings remain independent from model configuration. It stores cameras, storage, recorder timeout, logging and named model connections/profiles/sets. Camera IDs are nonzero, immutable and not reused. Zero cameras is valid.
 
-Each camera has a nonblank name and an RTSP URL. Participation and monitoring cadence affect later sampling, not capture. `workflow.providers` stores names, explicit Responses or Chat Completions transport, normalized HTTP(S) addresses and private keys. Each model selects a provider, its served identifier, memory allowance in MiB, total image limit, optional output-token cap and optional reasoning effort. Preparation and analysis each select a model profile directly. Older model-set settings remain readable, but the current flow does not use their reader/reviewer roles.
+Each camera has a nonblank name and an RTSP URL. The initial scan samples participating cameras every second. `workflow.providers` stores names, explicit Responses or Chat Completions transport, normalized HTTP(S) addresses and private keys. Each model selects a provider, its served identifier, memory allowance in MiB, total image limit, optional output-token cap and optional reasoning effort. Preparation and analysis each select a model profile directly. Older model-set settings remain readable, but the current flow does not use their reader/reviewer roles.
 
 Execution policy controls total local model memory, simultaneous requests, requests per model and timeout. Hosted profiles have memory cost zero but still count toward concurrency. Local model allowances are estimates supplied by the operator, not measured RAM. A local server must evict idle models when required; request scheduling does not unload them. The current analysis executes requests sequentially with one model. Evidence window span, overlap and image derivatives are frozen per run. All request image limits include reference images.
 
@@ -90,7 +90,7 @@ platform settings.json
 The desktop crate keeps these responsibilities in explicit modules: `desktop::bootstrap` loads
 settings and prepares runtime dependencies, `desktop::launch` binds process owners to the native
 event loop, `desktop::shell` installs Dioxus contexts and root-scoped tasks, and `route` defines the
-route table. The `operator` module owns recording and session selection. `exercises` owns configuration editor state; `analysis` owns run histories, execution, playback and corrections. `inference` shares admission between formatting and analysis; `media` serves registered playback assets. Route views remain under `views`; Settings groups capture, monitoring and model configuration.
+route table. The `operator` module owns recording and session selection. `exercises` owns configuration editor state; `analysis` owns run histories, execution, playback and corrections. `inference` shares admission between formatting and analysis; `media` serves registered playback assets. Route views remain under `views`; Settings groups capture and model configuration.
 
 A missing file opens Settings with a zero-camera draft. An unreadable file, unsupported schema, invalid recording fields, or unavailable required storage opens a recovery shell with Settings accessible. Optional metadata errors do not prevent recorder startup. Valid recording settings spawn `RecorderRuntime` after its FFmpeg/FFprobe preflight. Logging falls back to stderr and catalogue failure produces a warning while capture remains available. Preview startup remains independent.
 
@@ -150,18 +150,17 @@ If any initial recorder fails or times out, startup interrupts every attempt, st
 
 ### Operator Actions
 
-Participation and monitoring profile changes affect the later sampling schedule only. Before Start they prepare initial selections. During recording, the app appends one durable event before changing visible state. A bulk assignment records all targeted camera IDs in a single event after validating the entire target set. Metadata write uncertainty leaves capture active, retains the last saved selections, disables further metadata changes, and keeps Stop usable. It does not trigger recorder cleanup.
+Participation changes affect the later sampling schedule only. Before Start they prepare initial selections. During recording, the app appends one durable event before changing visible state. Metadata write uncertainty leaves capture active, retains the last saved selections, disables further metadata changes, and keeps Stop usable. It does not trigger recorder cleanup.
 
-Event schema 2 includes a contiguous sequence number, session UUID, UTC audit time, deterministic monotonic session offset, and action. The start event snapshots all monitoring definitions and each camera's initial profile and participation. Replay resolves IDs only from this immutable snapshot, never from current Settings.
+Event schema 3 includes a contiguous sequence number, session UUID, UTC audit time, deterministic monotonic session offset, and action. The start event snapshots the fixed sampling interval and each camera's initial participation. Analysis replays this snapshot and the timestamped participation changes.
 
 | Operator intent | Durable event | Effect on recording | Effect on later analysis |
 | --- | --- | --- | --- |
-| Start | `SessionController::create` writes `session_started` after every recorder is ready. | All configured cameras are already recording. | Snapshots all profile definitions and each camera's initial participation and profile. |
+| Start | `SessionController::create` writes `session_started` after every recorder is ready. | All configured cameras are already recording. | Snapshots the application's sampling interval and initial camera participation. |
 | Include or exclude a camera | `SetCameraParticipation` writes `camera_participation_changed`. | None; the camera keeps recording. | Starts or ends that camera's sampling period at the event offset. |
-| Apply monitoring profile | `SetMonitoringProfile` writes one `monitoring_profile_changed` with camera IDs and profile ID. | None. | A different profile starts a new cadence at that offset; excluded cameras use it when participation resumes. |
 | Stop | `EndSession` writes `session_ended` before the app separately stops the recorder. | The action itself does not control FFmpeg. | Establishes the exclusive end of the sampling timeline. |
 
-Session selection, route navigation, checklist edits, and Analyze do not append operator events. `SessionController::apply` flushes and synchronizes each JSONL line before returning. For participation and cadence changes, the workflow updates corresponding UI state only after that call succeeds.
+Session selection, route navigation, checklist edits, and Analyze do not append operator events. `SessionController::apply` flushes and synchronizes each JSONL line before returning. For participation changes, the workflow updates corresponding UI state only after that call succeeds.
 
 ### Disconnect And Reconnect
 
@@ -271,7 +270,7 @@ The candidate viewer creates a bounded MP4 derivative from the cited MKV segment
 
 ## End-To-End Coverage
 
-Leo has focused integration slices plus three opt-in macOS recording and analysis E2E scenarios. They use the same explicit two-fixture setup: both fixture-camera binaries and the production WKWebView application entry point. The scenarios cover the complete Start-through-Analyze flow, resuming unfinished jobs after one provider failure, and recording when preview startup fails, including mixed profiles, bulk assignment, participation changes, a forced metadata-write failure, retained playable video, and a subsequent session. The fixed setup does not constrain production camera count. Additional zero-camera checks cover library recovery alongside damaged files, queued clarification events, bounded preparation navigation, delayed typing, explicit proposal application, paste/delete/publication controls, legacy model assignments and profile persistence. They verify saved edits; only the proposal check contacts the loopback mock provider.
+Leo has focused integration slices plus three opt-in macOS recording and analysis E2E scenarios. They use the same explicit two-fixture setup: both fixture-camera binaries and the production WKWebView application entry point. The scenarios cover the complete Start-through-Analyze flow, resuming unfinished jobs after one provider failure, and recording when preview startup fails, including participation changes, a forced metadata-write failure, retained playable video, and a subsequent session. The fixed setup does not constrain production camera count. Additional zero-camera checks cover library recovery alongside damaged files, queued clarification events, bounded preparation navigation, delayed typing, explicit proposal application, paste/delete/publication controls, legacy model assignments and profile persistence. They verify saved edits; only the proposal check contacts the loopback mock provider.
 
 | Coverage | What is real | What is substituted or absent |
 | --- | --- | --- |

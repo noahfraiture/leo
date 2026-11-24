@@ -214,7 +214,7 @@ fn initialize_operator(
         recorder.handle.clone(),
     )
     .map(|mut operator| {
-        operator.monitoring_config_error = config.monitoring_error.clone();
+        operator.participation_config_error = config.participation_error.clone();
         if !file_logging_available {
             let warning = "Diagnostic file logging is unavailable. Recording remains available.";
             operator.message = Some(match operator.message.take() {

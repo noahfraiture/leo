@@ -21,7 +21,7 @@ pub struct SamplingPeriod {
 /// A camera's ordered, non-overlapping enabled periods for one completed session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SamplingSchedule {
-    /// Camera whose participation and interval events produced this schedule.
+    /// Camera whose participation events produced this schedule.
     pub camera_id: u32,
     /// Ordered enabled spans; disabled time is omitted as gaps.
     pub periods: Vec<SamplingPeriod>,
@@ -35,78 +35,53 @@ impl SamplingSchedule {
             .iter()
             .find(|camera| camera.id == camera_id)
             .ok_or(Error::UnknownCamera { camera_id })?;
-        let mut profile_id = camera.initial_monitoring_profile_id;
-        let cadence = |id| {
-            session
-                .monitoring_profiles
-                .iter()
-                .find(|profile| profile.id == id)
-                .map(|profile| Duration::from_millis(profile.sample_every_ms))
-                .filter(|interval| !interval.is_zero())
-                .ok_or(Error::InvalidSamplingInterval { camera_id })
-        };
+        let sample_every = Duration::from_millis(session.sample_every_ms);
+        if sample_every.is_zero() {
+            return Err(Error::InvalidSamplingInterval { camera_id });
+        }
         let mut enabled = camera.enabled;
-        let mut sample_every = cadence(profile_id)?;
         let mut period_start = enabled.then_some(Duration::ZERO);
         let mut periods = Vec::new();
 
         for actions in session.actions.chunk_by(|left, right| left.0 == right.0) {
             let offset = actions[0].0;
             let previous_enabled = enabled;
-            let previous_profile_id = profile_id;
 
             for (_, action) in actions {
-                match action {
-                    OperatorAction::SetCameraParticipation {
-                        camera_id: action_camera_id,
-                        enabled: next_enabled,
-                    } if *action_camera_id == camera_id && *next_enabled != enabled => {
-                        if offset > session.end_offset {
-                            return Err(Error::ActionAfterSessionEnd {
-                                camera_id,
-                                offset,
-                                session_end: session.end_offset,
-                            });
-                        }
-                        enabled = *next_enabled;
+                if let OperatorAction::SetCameraParticipation {
+                    camera_id: changed_camera,
+                    enabled: included,
+                } = action
+                    && *changed_camera == camera_id
+                {
+                    if offset > session.end_offset {
+                        return Err(Error::ActionAfterSessionEnd {
+                            camera_id,
+                            offset,
+                            session_end: session.end_offset,
+                        });
                     }
-                    OperatorAction::SetMonitoringProfile {
-                        camera_ids,
-                        monitoring_profile_id,
-                    } if camera_ids.contains(&camera_id) => {
-                        if offset > session.end_offset {
-                            return Err(Error::ActionAfterSessionEnd {
-                                camera_id,
-                                offset,
-                                session_end: session.end_offset,
-                            });
-                        }
-                        profile_id = *monitoring_profile_id;
-                        sample_every = cadence(profile_id)?;
-                    }
-                    _ => {}
+                    enabled = *included;
                 }
             }
 
-            if enabled == previous_enabled && profile_id == previous_profile_id {
+            if enabled == previous_enabled {
                 continue;
             }
 
-            if previous_enabled
-                && let Some(start) = period_start
+            if let Some(start) = period_start
                 && start < offset
             {
                 periods.push(SamplingPeriod {
                     start,
                     end: offset,
-                    sample_every: cadence(previous_profile_id)?,
+                    sample_every,
                 });
             }
             period_start = (enabled && offset < session.end_offset).then_some(offset);
         }
 
-        if enabled
-            && let Some(start) = period_start
+        if let Some(start) = period_start
             && start < session.end_offset
         {
             periods.push(SamplingPeriod {

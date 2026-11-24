@@ -63,9 +63,8 @@ fn oversized_json_cannot_replace_a_checkpoint_or_publish_a_new_file() {
 
 #[tokio::test]
 async fn creation_rejects_a_replaced_recording_before_discovering_its_media() {
-    use crate::{
-        profiles::MonitoringProfile,
-        session::{OperatorAction, SessionCamera, SessionController, mark_recording_complete},
+    use crate::session::{
+        OperatorAction, SessionCamera, SessionController, mark_recording_complete,
     };
     let fixture = Fixture::new("http://127.0.0.1:1/v1");
     let selected = fixture.snapshot();
@@ -83,12 +82,6 @@ async fn creation_rejects_a_replaced_recording_before_discovering_its_media() {
             id: 1,
             name: "Replacement camera".into(),
             enabled: true,
-            initial_monitoring_profile_id: 1,
-        }],
-        vec![MonitoringProfile {
-            id: 1,
-            name: "Standard".into(),
-            sample_every_ms: 1000,
         }],
     )
     .unwrap();

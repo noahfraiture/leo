@@ -139,21 +139,6 @@ pub fn set_participation(
     result
 }
 
-/// Applies one monitoring profile to the selected cameras without affecting capture.
-pub fn set_monitoring_profile(
-    mut operator: Signal<OperatorState>,
-    camera_ids: Vec<u32>,
-    profile_id: u32,
-) -> Result<(), super::Error> {
-    let result = operator
-        .write()
-        .set_monitoring_profile(camera_ids, profile_id);
-    operator
-        .write()
-        .set_transient_message(result.as_ref().err().map(ToString::to_string));
-    result
-}
-
 enum StartOutcome {
     Active {
         directory: PathBuf,
@@ -278,11 +263,7 @@ where
     let metadata = match request.metadata_error {
         Some(error) => Err(error),
         None => run_storage(move || {
-            SessionController::create(
-                request.events_path,
-                request.session_cameras,
-                request.monitoring_profiles,
-            )
+            SessionController::create(request.events_path, request.session_cameras)
         })
         .await
         .map_err(|error| error.to_string()),
