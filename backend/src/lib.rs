@@ -9,6 +9,7 @@ pub mod model;
 pub mod profiles;
 pub mod recording;
 pub mod session;
+pub mod zoom;
 
 mod file_lock;
 pub use file_lock::FileLock;

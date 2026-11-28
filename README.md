@@ -30,6 +30,8 @@ just app
 
 On first launch, `just app` opens Settings. Add the fixture cameras with RTSP URLs `rtsp://127.0.0.1:8554/axis-media/media.amp` and `rtsp://127.0.0.1:8555/axis-media/media.amp`, save, and restart Leo to activate them. If recording settings cannot load, Leo opens Settings with recovery guidance. Invalid monitoring or analysis settings leave recording available.
 
+For recording zoom with these fixtures, set the first camera's `controlUrl` to `http://127.0.0.1:8080` and the second's to `http://127.0.0.1:8081` in `settings.json`, then restart Leo. The backend sends one VAPIX relative zoom command to the selected camera.
+
 ### Find physical Axis cameras
 
 Run the standalone discovery script with Python 3. It detects the Wi-Fi subnet on macOS or the default network interface on Linux, checks the [Axis device information API](https://developer.axis.com/vapix/network-video/basic-device-information/) over HTTP/HTTPS without logging in, and prints web links and default RTSP URLs:

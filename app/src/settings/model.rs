@@ -33,6 +33,9 @@ pub struct CameraSettings {
     pub name: String,
     /// Credential-bearing source URL; do not include it in logs or errors.
     pub rtsp_url: String,
+    /// Optional VAPIX HTTP(S) origin with its own credentials.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control_url: Option<String>,
     pub initially_included_in_analysis: bool,
 }
 

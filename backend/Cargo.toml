@@ -5,6 +5,9 @@ edition = "2024"
 
 [dependencies]
 base64 = { workspace = true }
+http-auth = { version = "0.1.10", features = ["http10"] }
+percent-encoding = "2"
+reqwest = { version = "0.13.4", default-features = false, features = ["rustls"] }
 ffmpeg-sidecar = { version = "=2.5.2", default-features = false }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 rig-core = "0.41.0"

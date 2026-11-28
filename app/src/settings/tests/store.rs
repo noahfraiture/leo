@@ -20,6 +20,7 @@ fn populated_settings(data_root: PathBuf) -> Settings {
             id: 1,
             name: "Room 1".into(),
             rtsp_url: "rtsp://operator:password@camera.example/stream".into(),
+            control_url: Some("http://127.0.0.1:8080".into()),
             initially_included_in_analysis: false,
         }],
         data_root: Some(data_root),

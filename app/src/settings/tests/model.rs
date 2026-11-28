@@ -10,6 +10,7 @@ fn settings_with_camera_url(rtsp_url: &str) -> Settings {
             id: 1,
             name: "Camera 1".into(),
             rtsp_url: rtsp_url.into(),
+            control_url: None,
             initially_included_in_analysis: true,
         }],
         ..Settings::default()
@@ -58,6 +59,7 @@ fn zero_and_multiple_cameras_are_valid() {
             id,
             name: format!("Camera {id}"),
             rtsp_url: format!("rtsp://camera-{id}/stream"),
+            control_url: None,
             initially_included_in_analysis: true,
         });
     }
@@ -94,18 +96,21 @@ fn validation_returns_all_field_errors() {
                 id: 0,
                 name: " ".into(),
                 rtsp_url: "".into(),
+                control_url: None,
                 initially_included_in_analysis: true,
             },
             CameraSettings {
                 id: 1,
                 name: "Camera 1".into(),
                 rtsp_url: "https://camera-1/stream".into(),
+                control_url: None,
                 initially_included_in_analysis: false,
             },
             CameraSettings {
                 id: 1,
                 name: "Camera 1 duplicate".into(),
                 rtsp_url: "rtsp://camera-1/stream".into(),
+                control_url: None,
                 initially_included_in_analysis: true,
             },
         ],
@@ -164,6 +169,7 @@ fn camera_ids_must_be_below_the_next_allocation() {
         id: 1,
         name: "Camera 1".into(),
         rtsp_url: "rtsp://camera-1/stream".into(),
+        control_url: None,
         initially_included_in_analysis: true,
     });
 

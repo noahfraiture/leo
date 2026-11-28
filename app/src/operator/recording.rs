@@ -126,6 +126,17 @@ pub fn handle_recorder_event_channel_closed(
     cleanup
 }
 
+/// Apply one zoom step to the specified camera during an active recording.
+pub async fn zoom_camera(
+    operator: Signal<OperatorState>,
+    camera_id: u32,
+    direction: backend::zoom::ZoomDirection,
+) -> Result<(), super::Error> {
+    let config = operator.read().camera_for_zoom(camera_id)?.clone();
+    backend::zoom::step(&config.rtsp_url, config.control_url.as_deref(), direction).await?;
+    Ok(())
+}
+
 /// Saves participation without coupling metadata failure to recorder shutdown.
 pub fn set_participation(
     mut operator: Signal<OperatorState>,

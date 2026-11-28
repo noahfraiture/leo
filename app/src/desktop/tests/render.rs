@@ -46,6 +46,7 @@ fn settings_snapshot(root: &Path) -> (SettingsStore, ResolvedSettings) {
             id: 1,
             name: "Camera 1".into(),
             rtsp_url: "rtsp://loaded-camera.example/stream".into(),
+            control_url: None,
             initially_included_in_analysis: true,
         }],
         data_root: Some(root.join("loaded-data")),

@@ -11,6 +11,10 @@ pub enum Error {
     RecorderUnavailable,
     #[error("no cameras are configured; add a camera in Settings before starting a session")]
     NoCamerasConfigured,
+    #[error("zoom is available during active recording")]
+    ZoomUnavailable,
+    #[error(transparent)]
+    Zoom(#[from] backend::zoom::Error),
     #[error("a session can only stop while a session is active")]
     StopUnavailable,
     #[error("analysis is already running")]

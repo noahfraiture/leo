@@ -143,6 +143,14 @@ impl OperatorState {
         Ok(operator)
     }
 
+    /// Resolve an explicit zoom target while the session is recording.
+    pub fn camera_for_zoom(&self, camera_id: u32) -> Result<&CameraSettings, Error> {
+        if !matches!(self.session, SessionRunState::Active { .. }) {
+            return Err(Error::ZoomUnavailable);
+        }
+        Ok(&self.cameras[self.camera_index(camera_id)?].config)
+    }
+
     /// Selects a configured camera and clears only non-fault action messages.
     pub fn select_camera(&mut self, camera_id: u32) -> Result<(), Error> {
         self.camera_index(camera_id)?;

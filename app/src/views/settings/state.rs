@@ -29,6 +29,7 @@ pub struct CameraDraft {
     pub id: u32,
     pub name: String,
     pub rtsp_url: String,
+    pub control_url: Option<String>,
     pub initially_included_in_analysis: bool,
 }
 
@@ -102,6 +103,7 @@ impl SettingsPageState {
             id,
             name: format!("Camera {id}"),
             rtsp_url: String::new(),
+            control_url: None,
             initially_included_in_analysis: true,
         });
         self.selected_camera_id = Some(id);
@@ -166,6 +168,7 @@ impl SettingsPageState {
                 id: camera.id,
                 name: camera.name.clone(),
                 rtsp_url: camera.rtsp_url.clone(),
+                control_url: camera.control_url.clone(),
                 initially_included_in_analysis: camera.initially_included_in_analysis,
             })
             .collect();
@@ -274,6 +277,7 @@ impl From<Settings> for SettingsDraft {
                     id: camera.id,
                     name: camera.name,
                     rtsp_url: camera.rtsp_url,
+                    control_url: camera.control_url,
                     initially_included_in_analysis: camera.initially_included_in_analysis,
                 })
                 .collect(),

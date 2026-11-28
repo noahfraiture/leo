@@ -60,6 +60,7 @@ fn form_composes_all_sections_and_keeps_editable_secrets_local_to_inputs() {
             id: 1,
             name: "Camera 1".into(),
             rtsp_url: "rtsp://render-camera.example/stream".into(),
+            control_url: None,
             initially_included_in_analysis: true,
         }],
         workflow: WorkflowSettings {

@@ -321,6 +321,103 @@ async fn host_recorder_reconnects_into_a_second_segment() {
     assert_recorded_processes_stopped(&ffprobe_pids);
 }
 
+/// The white center covers a quarter of the wide frame. Zooming enlarges it,
+/// so decoded mean brightness measures framing independently of camera state.
+#[tokio::test]
+#[ignore = "requires MediaMTX, FFmpeg, and FFprobe from the Nix development shell"]
+async fn zoom_changes_only_the_selected_recording() {
+    use backend::zoom::{ZoomDirection, step};
+
+    let directory = tempfile::tempdir().unwrap();
+    let fixture = directory.path().join("center.mp4");
+    assert!(
+        Command::new("ffmpeg")
+            .args([
+                "-nostdin",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=black:s=320x180:r=15,drawbox=x=80:y=45:w=160:h=90:c=white:t=fill",
+                "-t",
+                "1",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p"
+            ])
+            .arg(&fixture)
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    let root = create_recordings_root(directory.path());
+    fs::create_dir(root.join("camera-2")).unwrap();
+    let mut cameras = Vec::new();
+    let mut sources = Vec::new();
+    let mut controls = Vec::new();
+    for id in 1..=2 {
+        let (http, rtsp) = reserve_addresses();
+        cameras.push(start_camera(http, rtsp, &fixture));
+        sources.push(RecordingCamera {
+            id,
+            rtsp_url: format!("rtsp://{rtsp}/axis-media/media.amp"),
+        });
+        controls.push(format!("http://{http}"));
+    }
+    let (runtime, recorder, _events) =
+        test_support::spawn(recorder_settings(), "ffmpeg".into(), "ffprobe".into()).unwrap();
+    let selected = sources[1].rtsp_url.clone();
+    recorder.start(sources, root).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    step(&selected, Some(&controls[1]), ZoomDirection::In)
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    step(&selected, Some(&controls[1]), ZoomDirection::Out)
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let segments = recorder.stop().await.unwrap();
+    runtime.shutdown().unwrap();
+    for mut camera in cameras {
+        assert!(camera.stop(CAMERA_SHUTDOWN_TIMEOUT).success());
+    }
+    assert_eq!(segments.len(), 2, "one uninterrupted segment per camera");
+    for id in 1..=2 {
+        let segment = segments.iter().find(|s| s.camera_id == id).unwrap();
+        let frames = Command::new("ffmpeg")
+            .args(["-nostdin", "-v", "error", "-i"])
+            .arg(&segment.path)
+            .args([
+                "-vf",
+                "scale=1:1:flags=area",
+                "-pix_fmt",
+                "gray",
+                "-f",
+                "rawvideo",
+                "-",
+            ])
+            .output()
+            .unwrap();
+        assert!(frames.status.success());
+        let brightness = frames.stdout;
+        assert!(brightness.len() >= 60);
+        // Wide frames have a white center occupying 25% of the picture.
+        // One fixture step enlarges it to about 44%. Require sustained runs.
+        let runs: Vec<_> = brightness.chunk_by(|a, b| (*a > 90) == (*b > 90)).collect();
+        let framing: Vec<_> = runs.iter().map(|run| run[0] > 90).collect();
+        if id == 2 {
+            assert_eq!(framing, [false, true, false]);
+        } else {
+            assert_eq!(framing, [false]);
+        }
+        assert!(runs.iter().all(|run| run.len() >= 8));
+    }
+}
+
 fn camera_fixture(name: &str) -> PathBuf {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("fixtures")

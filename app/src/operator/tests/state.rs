@@ -77,12 +77,14 @@ fn camera_settings() -> Vec<CameraSettings> {
             id: 1,
             name: "Salon 1".into(),
             rtsp_url: "rtsp://camera-one.example/live".into(),
+            control_url: None,
             initially_included_in_analysis: true,
         },
         CameraSettings {
             id: 2,
             name: "Salon 2".into(),
             rtsp_url: "rtsp://camera-two.example/live".into(),
+            control_url: None,
             initially_included_in_analysis: false,
         },
     ]
@@ -723,4 +725,26 @@ fn catalogue_completion_preserves_newer_operator_error_messages() {
         }
         harness.shutdown();
     }
+}
+
+#[test]
+fn zoom_requires_active_recording_and_uses_the_requested_camera() {
+    let mut harness = Harness::new();
+    let state = &mut harness.workflow;
+    assert!(matches!(
+        state.camera_for_zoom(2),
+        Err(Error::ZoomUnavailable)
+    ));
+    start_active(state);
+    state.select_camera(1).unwrap();
+    assert_eq!(state.camera_for_zoom(2).unwrap().id, 2);
+    assert!(matches!(
+        state.camera_for_zoom(99),
+        Err(Error::UnknownCamera { camera_id: 99 })
+    ));
+    state.begin_stop().unwrap();
+    assert!(matches!(
+        state.camera_for_zoom(2),
+        Err(Error::ZoomUnavailable)
+    ));
 }

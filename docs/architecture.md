@@ -291,14 +291,16 @@ Packaged-app pointer automation and physical-camera acceptance remain separate w
 
 ## Virtual Cameras
 
-One `camera` process represents one local fixture-backed source and supervises one RTSP-only MediaMTX child. The checked-in recipes start two independent fixture examples:
+One `camera` process represents one local fixture-backed source and supervises an RTSP-only MediaMTX server and an FFmpeg fixture publisher. The checked-in recipes start two independent fixture examples:
 
 | Recipe | HTTP | RTSP | Fixture |
 | --- | --- | --- | --- |
 | `just camera-1` | `127.0.0.1:8080` | `127.0.0.1:8554` | `camera/fixtures/salon-1.mp4` |
 | `just camera-2` | `127.0.0.1:8081` | `127.0.0.1:8555` | `camera/fixtures/salon-2.mp4` |
 
-Each RTSP stream is available at `/axis-media/media.amp`. The HTTP process exposes health and a narrow PTZ-shaped development endpoint; PTZ commands validate inputs but do not alter fixture video. Ctrl-C, HTTP failure, or MediaMTX exit stops the process and cleans up its child and temporary configuration.
+Each RTSP stream is available at `/axis-media/media.amp`. The fixture publisher loops the video and scales a live center crop back to the source dimensions. A relative zoom command changes that crop for every reader of this camera. Pan and tilt remain validation-only. HTTP health becomes available after FFmpeg publishes its first frame. Ctrl-C or a child exit shuts down both children.
+
+During an active session, `operator::zoom_camera(operator, camera_id, direction)` resolves the configured camera and calls `backend::zoom::step`. The backend checks the channel's VAPIX command list and sends one relative movement of +1000 or -1000 device units. The RTSP URL's `camera` query parameter selects the Axis channel (default 1). An optional per-camera `controlUrl` in settings.json specifies a separate HTTP(S) origin and owns its credentials. The default uses the RTSP host and credentials over HTTPS on port 443. A request failure returns to the caller independently of the recording lifecycle.
 
 ## Development Recipes
 
@@ -312,11 +314,12 @@ just app
 
 On first run, `just app` opens Settings. Add the two fixture RTSP URLs shown in the README, save, and restart to activate the example. `just vlc` inspects camera 1 independently. `just css` regenerates the app's checked-in Tailwind CSS and daisyUI output.
 
-The six local media checks must be selected by these exact test names; never run a blanket ignored suite:
+The local media checks must be selected by these exact test names; never run a blanket ignored suite:
 
 ```bash
 nix develop --command cargo test -p backend analysis::video::extractor::tests::extracts_fixture_frame_as_jpeg -- --ignored --exact
 nix develop --command cargo test -p backend analysis::session::tests::full_local_ffmpeg_and_mock_model_analysis_uses_pre_and_post_gap_segments -- --ignored --exact --nocapture
+nix develop --command cargo test -p camera --test rtsp_stream zoom_changes_only_the_selected_recording -- --ignored --exact
 nix develop --command cargo test -p camera --test rtsp_stream fixture_streams_h264_to_two_readers_and_stops_cleanly -- --ignored --exact
 nix develop --command cargo test -p camera --test rtsp_stream host_recorder_records_playable_mkv -- --ignored --exact --nocapture
 nix develop --command cargo test -p camera --test rtsp_stream host_recorder_starts_with_low_bitrate_video -- --ignored --exact --nocapture
@@ -345,7 +348,7 @@ cargo test -p app --features paid-openai-evaluations openai_evaluations::natural
 
 The complete desktop scenario uses a loopback mock unless both `LEO_E2E_REAL_OPENAI=1` and `LEO_RUN_PAID_OPENAI_TEST=1` are set; the recovery scenario always uses a loopback failure, and the preview-degraded scenario makes no provider request. These variables are test gates, not app configuration. Mock mode disables inherited HTTP proxies so fixture images remain on loopback. The mounted driver independently permits only a numeric loopback base URL or real mode with both gates, no base override, and nonblank credentials. Real mode preserves its session for inspection under `target/desktop-e2e-real/` or `LEO_E2E_OUTPUT_DIR`. Every successful scenario proves the app and fixture-camera process groups have no surviving children. The preview-enabled scenarios also prove clean preview shutdown; the degraded scenario proves recording completes without a preview bridge.
 
-Do not set `LEO_RUN_PAID_OPENAI_TEST=1`, execute either paid path, or send an external provider request without separate explicit approval. Normal suites, the mock desktop E2E, and the six exact local media checks do not perform paid work.
+Do not set `LEO_RUN_PAID_OPENAI_TEST=1`, execute either paid path, or send an external provider request without separate explicit approval. Normal suites, the mock desktop E2E, and the exact local media checks do not perform paid work.
 
 ## Logging And Sensitive Data
 

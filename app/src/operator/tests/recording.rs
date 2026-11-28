@@ -152,12 +152,14 @@ fn camera_settings() -> Vec<CameraSettings> {
             id: 1,
             name: "Salon 1".into(),
             rtsp_url: "rtsp://camera-one.example/live".into(),
+            control_url: None,
             initially_included_in_analysis: true,
         },
         CameraSettings {
             id: 2,
             name: "Salon 2".into(),
             rtsp_url: "rtsp://camera-two.example/live".into(),
+            control_url: None,
             initially_included_in_analysis: false,
         },
     ]
