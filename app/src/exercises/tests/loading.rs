@@ -8,6 +8,7 @@ fn a_damaged_publication_keeps_its_draft_editable_without_claiming_it_is_publish
     let mut draft = store.create_draft("Repairable configuration").unwrap();
     draft.checklist.criteria.push(Criterion {
         id: uuid::Uuid::new_v4(),
+        title: String::new(),
         text: "Place the item in the case".into(),
     });
     let draft = store.save_draft(&draft).unwrap();

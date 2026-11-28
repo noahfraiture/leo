@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 use backend::exercise::{ExerciseDraft, ExerciseStore, ReferenceAsset};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -88,7 +88,7 @@ pub fn create(mut context: ExerciseContext) {
 
 /// Save exactly the clicked snapshot. Publication is the operator's explicit final-save action.
 pub fn save(mut context: ExerciseContext, exercise_id: uuid::Uuid, publish: bool) {
-    let draft = {
+    let (draft, staged) = {
         let mut page = context.state.write();
         let Some(editor) = page.configurations.get_mut(&exercise_id) else {
             return;
@@ -103,9 +103,8 @@ pub fn save(mut context: ExerciseContext, exercise_id: uuid::Uuid, publish: bool
         }
         editor.saving = true;
         editor.error = None;
-        editor.draft.clone()
+        (editor.draft.clone(), editor.staged_video.clone())
     };
-    let submitted = draft.clone();
     let store = context.store;
     dioxus::dioxus_core::spawn_forever(async move {
         let result = completed(
@@ -113,7 +112,7 @@ pub fn save(mut context: ExerciseContext, exercise_id: uuid::Uuid, publish: bool
                 if publish {
                     draft.validate_for_publication()?;
                 }
-                let saved = store.save_draft(&draft)?;
+                let saved = store.save_with_import(&draft, staged.as_ref())?;
                 let publication = if publish {
                     store.publish_revision(&saved).map(Some)
                 } else {
@@ -134,7 +133,7 @@ pub fn save(mut context: ExerciseContext, exercise_id: uuid::Uuid, publish: bool
                     Ok(revision) => (revision, None),
                     Err(error) => (None, Some(error.to_string())),
                 };
-                editor.finish_save(&submitted, saved, revision);
+                editor.finish_save(saved, revision);
                 editor.error = error;
             }
             Err(error) => editor.error = Some(error),
@@ -142,8 +141,47 @@ pub fn save(mut context: ExerciseContext, exercise_id: uuid::Uuid, publish: bool
     });
 }
 
-/// Validate, copy, and thumbnail a file off the UI thread; labels remain empty for manual entry.
-pub fn import(mut context: ExerciseContext, exercise_id: uuid::Uuid, source: PathBuf) {
+/// Import original image bytes and build a preview away from the UI thread.
+pub fn import_image(context: ExerciseContext, exercise_id: uuid::Uuid, source: PathBuf) {
+    let store = context.store.clone();
+    import_asset(
+        context,
+        exercise_id,
+        move || {
+            let image = store.import_reference(exercise_id, &source)?;
+            let preview = store.preview_reference(exercise_id, &image, 480)?;
+            Ok((
+                ReferenceAsset {
+                    image,
+                    caption: String::new(),
+                },
+                png_data_uri(&preview.png),
+            ))
+        },
+        |editor, (reference, preview)| {
+            editor.previews.insert(reference.image.id, preview);
+            editor.draft.references.push(reference);
+        },
+    );
+}
+
+/// Normalize the full video in temporary storage until the instructor saves the draft.
+pub fn import_video(context: ExerciseContext, exercise_id: uuid::Uuid, source: PathBuf) {
+    let store = context.store.clone();
+    import_asset(
+        context,
+        exercise_id,
+        move || store.import_demonstration(exercise_id, &source),
+        |editor, staged| editor.replace_demonstration(Some(staged)),
+    );
+}
+
+fn import_asset<T: Send + 'static>(
+    mut context: ExerciseContext,
+    exercise_id: uuid::Uuid,
+    load: impl FnOnce() -> backend::exercise::Result<T> + Send + 'static,
+    attach: impl FnOnce(&mut ExerciseEditorState, T) + 'static,
+) {
     {
         let mut page = context.state.write();
         let Some(editor) = page.configurations.get_mut(&exercise_id) else {
@@ -152,34 +190,16 @@ pub fn import(mut context: ExerciseContext, exercise_id: uuid::Uuid, source: Pat
         if editor.importing || editor.saving {
             return;
         }
-        editor.importing = true;
         editor.error = None;
+        editor.importing = true;
     }
-    let store = context.store;
     dioxus::dioxus_core::spawn_forever(async move {
-        let result = completed(
-            tokio::task::spawn_blocking(move || {
-                let image = store.import_reference(exercise_id, &source)?;
-                let preview = store.preview_reference(exercise_id, &image, 320)?;
-                let reference = ReferenceAsset {
-                    image,
-                    object_label: String::new(),
-                    state_label: String::new(),
-                    purpose: String::new(),
-                    criterion_ids: Vec::new(),
-                };
-                Ok::<_, backend::exercise::Error>((reference, png_data_uri(&preview.png)))
-            })
-            .await,
-        );
-        let mut page = context.state.write();
-        match result {
-            Ok((reference, preview)) => page.finish_import(exercise_id, reference, preview),
-            Err(error) => {
-                if let Some(editor) = page.configurations.get_mut(&exercise_id) {
-                    editor.importing = false;
-                    editor.error = Some(error);
-                }
+        let loaded = completed(tokio::task::spawn_blocking(load).await);
+        if let Some(editor) = context.state.write().configurations.get_mut(&exercise_id) {
+            editor.importing = false;
+            match loaded {
+                Ok(asset) => attach(editor, asset),
+                Err(error) => editor.error = Some(error),
             }
         }
     });
@@ -193,8 +213,8 @@ fn completed<T>(
         .map_err(|error| error.to_string())
 }
 
-fn png_data_uri(bytes: &[u8]) -> String {
-    format!("data:image/png;base64,{}", STANDARD.encode(bytes))
+fn png_data_uri(bytes: &[u8]) -> Arc<str> {
+    format!("data:image/png;base64,{}", STANDARD.encode(bytes)).into()
 }
 
 #[cfg(test)]
