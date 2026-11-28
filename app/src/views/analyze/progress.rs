@@ -1,9 +1,8 @@
 use super::labels::{stage_label, timestamp};
 use crate::{
     analysis::{self, AnalysisContext},
-    inference::InferenceGate,
+    inference::{DesktopModels, InferenceGate},
     operator::{OperatorState, SessionRunState},
-    settings::ResolvedSettings,
 };
 use backend::analysis::{AnalysisWarning, JobKind, JobState, RunStage};
 use dioxus::prelude::*;
@@ -14,9 +13,18 @@ use uuid::Uuid;
 pub fn RunProgress(session_id: Uuid, run_id: Uuid) -> Element {
     let context = use_context::<AnalysisContext>();
     let operator = use_context::<Signal<OperatorState>>();
-    let settings = use_context::<ResolvedSettings>();
+    let models = use_context::<DesktopModels>();
     let gate = use_context::<InferenceGate>();
     let page = context.state.read();
+    let current = page
+        .active
+        .is_some_and(|active| active.session_id == session_id && active.run_id == Some(run_id));
+    let detail = gate
+        .active
+        .read()
+        .as_ref()
+        .filter(|_| current)
+        .and_then(|activity| activity.detail.clone());
     let busy = gate.active.read().is_some();
     let session = page.sessions.get(&session_id);
     let disabled = busy
@@ -45,6 +53,9 @@ pub fn RunProgress(session_id: Uuid, run_id: Uuid) -> Element {
                     aria_label: "Completed requests",
                 }
                 p { class: "text-sm", "{complete} of {total} requests complete" }
+                if let Some(detail) = detail {
+                    p { role: "status", class: "text-sm", "{detail}" }
+                }
                 if let Some(error) = &checkpoint.error {
                     p { role: "alert", class: "alert alert-warning", "{error}" }
                 }
@@ -58,7 +69,7 @@ pub fn RunProgress(session_id: Uuid, run_id: Uuid) -> Element {
                         onclick: move |_| analysis::resume(
                             context,
                             operator,
-                            settings.clone(),
+                            models.clone(),
                             gate,
                             session_id,
                             run_id,

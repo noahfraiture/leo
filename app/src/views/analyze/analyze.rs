@@ -10,12 +10,13 @@ use dioxus::prelude::*;
 pub fn Analyze() -> Element {
     let AnalysisContext { state } = use_context();
     let tab = state.read().tab;
-    let configuration_error = use_context::<crate::settings::ResolvedSettings>().analysis_error;
+    let settings = use_context::<crate::views::SettingsContext>();
+    let page = settings.state.read();
     rsx! {
         article { id: "analysis-content", class: "flex min-w-0 flex-col gap-4",
-            if let Some(error) = configuration_error {
+            if let Some(error) = &page.preset_error {
                 p { class: "alert alert-warning", role: "alert",
-                    "Analysis settings need attention: {error}"
+                    "{error}"
                 }
             }
             match tab {

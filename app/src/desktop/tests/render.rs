@@ -50,17 +50,8 @@ fn settings_snapshot(root: &Path) -> (SettingsStore, ResolvedSettings) {
             initially_included_in_analysis: true,
         }],
         data_root: Some(root.join("loaded-data")),
-        workflow: {
-            let mut workflow = crate::test_workflow(
-                Some(backend::analysis::OpenAiConfig {
-                    api_key: "loaded-secret-key".into(),
-                    base_url: Some("https://loaded.provider.example/v1".into()),
-                }),
-                16,
-                2,
-            );
-            workflow.models[0].model = "loaded-model".into();
-            workflow
+        workflow: crate::settings::WorkflowSettings {
+            preset: backend::runtime::ModelPreset::FastPreview,
         },
         log_level: LogLevel::Info,
         ..ApplicationSettings::default()
@@ -160,7 +151,10 @@ fn runtime_failure_keeps_guidance_and_saved_settings_available() {
             initial_route: Route::Settings {},
         },
     );
-    assert!(settings.contains("loaded-model"), "{settings}");
+    assert!(
+        settings.contains("settings-preset-fast-preview"),
+        "{settings}"
+    );
     assert!(
         settings.contains("Recorder preflight failed."),
         "{settings}"

@@ -23,10 +23,7 @@ fn run_settings_summary_shows_frozen_limits_instead_of_current_model_settings() 
     run.inputs.model.profile.model = "saved-reader-model".into();
     run.inputs.model.provider.base_url = "https://private.saved.example/v1".into();
     let mut harness = prepared(session_id, Some(run));
-    harness.workflow = crate::test_workflow(Some(crate::test_openai_config()), 99, 2);
-    harness.workflow.models[0].model = "new-active-model".into();
-    harness.workflow.models[0].max_output_tokens = Some(24000);
-    harness.workflow.evidence.max_prompt_span_ms = 30000;
+    harness.workflow.preset = backend::runtime::ModelPreset::FastPreview;
     let html = harness.render_at(ready_preview(), "/analyze");
     let summary = html
         .split("Settings saved with this run")
@@ -39,8 +36,7 @@ fn run_settings_summary_shows_frozen_limits_instead_of_current_model_settings() 
     assert!(summary.contains("6000"));
     assert!(summary.contains("Window span: 7000 ms"));
     assert!(summary.contains("Memory budget: 32768 MiB"));
-    assert!(!summary.contains("new-active-model"));
-    assert!(!summary.contains("24000"));
+    assert!(!summary.contains("Fast preview"));
     assert!(!summary.contains("private.saved.example"));
 }
 
@@ -220,34 +216,17 @@ fn prepared_with_exercise() -> RenderHarness {
         draft.id,
         crate::exercises::ExerciseEditorState::new(draft, Some(revision)),
     );
-    harness.workflow = crate::test_workflow(Some(crate::test_openai_config()), 8, 0);
     harness
 }
 
 #[test]
-fn ambiguous_selected_model_ids_cannot_start_analysis() {
+fn fast_preview_can_launch_from_a_published_exercise_without_a_model_picker() {
     let mut harness = prepared_with_exercise();
-    let mut duplicate = harness.workflow.models[0].clone();
-    duplicate.name = "Another profile with the same ID".into();
-    duplicate.model = "different-model".into();
-    harness.workflow.models.push(duplicate);
-
+    harness.workflow.preset = backend::runtime::ModelPreset::FastPreview;
     let html = harness.render_at(ready_preview(), "/analyze");
-
-    assert_button_disabled(&html, "Start analysis", true);
-    assert!(html.contains("duplicate identifier"));
-}
-
-#[test]
-fn a_model_exceeding_the_memory_budget_cannot_start_analysis() {
-    let mut harness = prepared_with_exercise();
-    harness.workflow.execution.memory_budget_mib = 1024;
-    harness.workflow.models[0].memory_cost_mib = 2048;
-
-    let html = harness.render_at(ready_preview(), "/analyze");
-
-    assert_button_disabled(&html, "Start analysis", true);
-    assert!(html.contains("exceeds the configured memory budget"));
+    assert_button_disabled(&html, "Start analysis", false);
+    assert!(html.contains("Fast preview"));
+    assert!(!html.contains("analysis-model"));
 }
 
 #[test]

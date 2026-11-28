@@ -73,45 +73,50 @@ pub fn write_desktop_settings(
         })
         .collect::<Vec<_>>();
     let settings = json!({
-        "schemaVersion": 5,
+        "schemaVersion": 6,
         "nextCameraId": 3,
         "cameras": cameras,
         "dataRoot": data_root,
         "recorderTimeoutSecs": 10,
-        "workflow": {
-            "providers": [{
-                "id": "fixture", "name": "Fixture provider", "apiKey": api_key,
-                "baseUrl": base_url.unwrap_or("https://api.openai.com/v1"), "transport": "responses"
-            }],
-            "models": [{
-                "id": "fixture", "name": "Fixture model", "providerId": "fixture", "model": model,
-                "memoryCostMib": 0, "imageLimit": analysis_frame_sets_per_prompt * 2,
-                "maxOutputTokens": null, "reasoningEffort": null
-            }],
-            "modelSets": [{
-                "id": "fixture", "name": "Fixture set", "readerIds": ["fixture"],
-                "reviewerId": "fixture", "formatterId": "fixture"
-            }],
-            "execution": {"memoryBudgetMib": 0, "maxConcurrentJobs": 4, "maxJobsPerModel": 1, "requestTimeoutSeconds": 30},
-            "evidence": {
-                "maxPromptSpanMs": (analysis_frame_sets_per_prompt.saturating_sub(1) * 1000).max(1),
-                "overlapFrameSets": 0, "imageSize": "original", "imageDetail": "providerDefault"
-            }
-        },
+        "workflow": {"preset": "standard"},
         "logLevel": "info"
     });
     let path = directory.join("settings.json");
+    write_private_json(&path, &settings);
+    // Only the feature-gated test launcher reads this disposable inference configuration.
+    write_private_json(
+        &directory.join("inference-fixture.json"),
+        &json!({
+            "provider": {
+                "id": "fixture", "name": "Fixture provider", "apiKey": api_key,
+                "baseUrl": base_url.unwrap_or("https://api.openai.com/v1"), "transport": "responses"
+            },
+            "profile": {
+                "id": "fixture", "name": "Fixture model", "providerId": "fixture", "model": model,
+                "memoryCostMib": 0, "imageLimit": analysis_frame_sets_per_prompt * 2,
+                "maxOutputTokens": null, "reasoningEffort": null
+            },
+            "evidence": {
+                "maxWindowSpanMs": (analysis_frame_sets_per_prompt.saturating_sub(1) * 1000).max(1),
+                "overlapFrameSets": 0, "imageSize": "original", "imageDetail": "providerDefault",
+                "automaticRecheck": true
+            }
+        }),
+    );
+    path
+}
+
+fn write_private_json(path: &Path, value: &Value) {
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
-        .open(&path)
+        .open(path)
         .expect("create private desktop settings");
     file.set_permissions(fs::Permissions::from_mode(0o600))
         .expect("set private desktop settings permissions");
-    serde_json::to_writer_pretty(&mut file, &settings).expect("serialize desktop settings");
+    serde_json::to_writer_pretty(&mut file, value).expect("serialize desktop settings");
     file.write_all(b"\n").expect("finish desktop settings");
-    path
 }
 
 pub fn required_environment(name: &str) -> String {

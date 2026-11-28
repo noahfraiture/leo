@@ -4,12 +4,13 @@ use std::{
     time::{Duration, Instant},
 };
 
+use backend::runtime::ModelPreset;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
 use super::{ValidationError, ValidationErrors};
 
-pub const SETTINGS_SCHEMA_VERSION: u32 = 5;
+pub const SETTINGS_SCHEMA_VERSION: u32 = 6;
 
 /// Persisted application configuration edited before runtime services start.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,8 +22,16 @@ pub struct Settings {
     pub cameras: Vec<CameraSettings>,
     pub data_root: Option<PathBuf>,
     pub recorder_timeout_secs: u64,
-    pub workflow: super::WorkflowSettings,
+    pub workflow: WorkflowSettings,
     pub log_level: LogLevel,
+}
+
+/// Instructor preference shared by checklist preparation and new recording analyses.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkflowSettings {
+    #[serde(default)]
+    pub preset: ModelPreset,
 }
 
 /// One persisted camera source and its initial analysis behavior.
@@ -72,7 +81,7 @@ impl Default for Settings {
             data_root: None,
             recorder_timeout_secs: 10,
             log_level: LogLevel::Info,
-            workflow: super::WorkflowSettings::default(),
+            workflow: WorkflowSettings::default(),
         }
     }
 }

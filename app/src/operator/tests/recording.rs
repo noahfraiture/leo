@@ -122,7 +122,7 @@ impl Harness {
 
     fn workflow(&self) -> OperatorState {
         OperatorState::new(
-            crate::test_settings(camera_settings(), Some(crate::test_openai_config()), 5, 0),
+            crate::test_settings(camera_settings()),
             self.session_root(),
             self.recorder.clone(),
         )

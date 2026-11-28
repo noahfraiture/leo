@@ -46,7 +46,7 @@ fn defaults_are_an_unconfigured_valid_draft() {
     ] {
         assert!(value.get(obsolete).is_none());
     }
-    assert!(settings.workflow.model_sets.is_empty());
+    assert_eq!(value["workflow"], serde_json::json!({"preset": "standard"}));
     settings.validate_recording().unwrap();
 }
 
@@ -179,12 +179,4 @@ fn camera_ids_must_be_below_the_next_allocation() {
             next_camera_id: 1,
         }
     ));
-}
-
-#[test]
-fn invalid_analysis_does_not_invalidate_recording() {
-    let mut settings = settings_with_camera_url("rtsp://camera.example/live");
-    settings.workflow.execution.max_concurrent_jobs = 0;
-    settings.validate_recording().unwrap();
-    assert!(settings.workflow.resolve("fixture").is_err());
 }

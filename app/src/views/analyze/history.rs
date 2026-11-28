@@ -26,6 +26,13 @@ pub fn RunHistory(session_id: Uuid, directory: PathBuf) -> Element {
                             run.inputs.exercise.name.clone(),
                             run.inputs.exercise.edit_version,
                             run.checkpoint.stage,
+                            if run.inputs.model.provider.id
+                                == backend::runtime::ModelPreset::PROVIDER_ID
+                            {
+                                format!(" · {}", run.inputs.model.profile.name)
+                            } else {
+                                String::new()
+                            },
                         )
                     })
                     .collect::<Vec<_>>(),
@@ -51,12 +58,12 @@ pub fn RunHistory(session_id: Uuid, directory: PathBuf) -> Element {
                         if selected.is_none() {
                             option { value: "", selected: true, disabled: true, "Open a saved run…" }
                         }
-                        for (index, (time, id, name, revision, stage)) in runs.iter().enumerate() {
+                        for (index, (time, id, name, revision, stage, preset)) in runs.iter().enumerate() {
                             option {
                                 key: "{id}",
                                 value: "{id}",
                                 selected: selected == Some(*id),
-                                "Run {runs.len() - index} · {recorded_at(*time as i64)} · {name} (v{revision}) · {stage_label(*stage)}"
+                                "Run {runs.len() - index} · {recorded_at(*time as i64)} · {name} (v{revision}) · {stage_label(*stage)}{preset}"
                             }
                         }
                     }

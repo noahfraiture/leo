@@ -1,5 +1,6 @@
 use std::{collections::HashMap, path::PathBuf};
 
+use backend::runtime::ModelPreset;
 use dioxus::prelude::Signal;
 
 use crate::settings::{CameraSettings, LogLevel, Settings, SettingsStore, ValidationError};
@@ -40,11 +41,6 @@ pub enum SettingsField {
     CameraRtspUrl(u32),
     DataRoot,
     RecorderTimeout,
-    /// Stable model identity, or None for a shared execution/evidence policy field.
-    WorkflowNumber {
-        model_id: Option<String>,
-        name: &'static str,
-    },
 }
 
 /// Reports whether validation found an editable error for one camera.
@@ -57,6 +53,13 @@ pub fn camera_has_error(errors: &HashMap<SettingsField, String>, camera_id: u32)
     .any(|field| errors.contains_key(field))
 }
 
+/// Which changes a successful save activated in the running application.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaveOutcome {
+    Applied,
+    RestartRequired,
+}
+
 /// Editable draft plus validation and save status.
 #[derive(Clone)]
 pub struct SettingsPageState {
@@ -65,12 +68,12 @@ pub struct SettingsPageState {
     saved_draft: SettingsDraft,
     pub selected_camera_id: Option<u32>,
     pub field_errors: HashMap<SettingsField, String>,
-    /// Preserve incomplete numeric edits across Settings navigation without changing saved values.
-    pub number_inputs: HashMap<SettingsField, String>,
+    /// A malformed saved preset blocks new model work until a valid choice reaches disk.
+    pub preset_error: Option<String>,
     pub save_error: Option<String>,
     /// A root-owned save is in progress, including when Settings is not the current route.
     pub saving: bool,
-    pub restart_required: bool,
+    pub last_save: Option<SaveOutcome>,
 }
 
 impl SettingsPageState {
@@ -83,10 +86,10 @@ impl SettingsPageState {
             draft,
             selected_camera_id,
             field_errors: HashMap::new(),
-            number_inputs: HashMap::new(),
+            preset_error: None,
             save_error: None,
             saving: false,
-            restart_required: false,
+            last_save: None,
         }
     }
 
@@ -148,25 +151,7 @@ impl SettingsPageState {
 
     /// Converts the current draft and returns every editable field error found.
     pub fn submission(&self) -> Result<Settings, HashMap<SettingsField, String>> {
-        // Numeric controls retain invalid raw input separately from their last valid typed value.
-        // Reusing only the typed value here would silently save a value the operator did not enter.
-        let mut errors: HashMap<_, _> = self
-            .field_errors
-            .iter()
-            .filter(|(field, _)| match field {
-                SettingsField::WorkflowNumber { model_id: None, .. } => true,
-                SettingsField::WorkflowNumber {
-                    model_id: Some(id), ..
-                } => self
-                    .draft
-                    .workflow
-                    .models
-                    .iter()
-                    .any(|model| &model.id == id),
-                _ => false,
-            })
-            .map(|(field, error)| (field.clone(), error.clone()))
-            .collect();
+        let mut errors = HashMap::new();
         let cameras = self
             .draft
             .cameras
@@ -199,7 +184,7 @@ impl SettingsPageState {
             data_root: self.draft.data_root.clone(),
             recorder_timeout_secs,
             log_level: self.draft.log_level,
-            workflow: self.draft.workflow.clone(),
+            workflow: self.draft.workflow,
         };
 
         if let Err(validation_errors) = settings.validate_recording() {
@@ -239,36 +224,24 @@ impl SettingsPageState {
         }
     }
 
-    /// Track exactly the saved snapshot, preserving later edits and unfinished numeric input.
-    pub fn finish_save(&mut self, submitted: SettingsDraft) {
-        if self.draft == submitted {
-            self.number_inputs
-                .retain(|field, _| self.field_errors.contains_key(field));
-        }
-        self.saved_draft = submitted;
-        self.save_error = None;
-        self.saving = false;
-        self.restart_required = true;
+    /// Operational tasks use the persisted choice even while the instructor edits the draft.
+    pub fn saved_preset(&self) -> Option<ModelPreset> {
+        self.preset_error
+            .is_none()
+            .then_some(self.saved_draft.workflow.preset)
     }
 
-    /// Invalid numeric text is an edit even when the last valid typed value has not changed.
+    /// Track the snapshot that reached disk, preserving edits made while saving.
+    pub fn finish_save(&mut self, submitted: SettingsDraft, outcome: SaveOutcome) {
+        self.saved_draft = submitted;
+        self.preset_error = None;
+        self.last_save = Some(outcome);
+        self.saving = false;
+        self.save_error = None;
+    }
+
     pub fn has_unsaved_changes(&self) -> bool {
         self.draft != self.saved_draft
-            || self
-                .number_inputs
-                .keys()
-                .any(|field| self.field_errors.contains_key(field))
-    }
-
-    /// Remove a model and its unfinished numeric edits without touching another model's errors.
-    pub fn remove_workflow_model(&mut self, id: &str) {
-        self.draft.workflow.models.retain(|model| model.id != id);
-        let keep = |field: &SettingsField| {
-            !matches!(field,
-            SettingsField::WorkflowNumber { model_id: Some(model_id), .. } if model_id == id)
-        };
-        self.field_errors.retain(|field, _| keep(field));
-        self.number_inputs.retain(|field, _| keep(field));
     }
 }
 

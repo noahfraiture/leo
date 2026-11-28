@@ -6,8 +6,10 @@ use std::{
     time::Duration,
 };
 
+use backend::runtime::ModelPreset;
+
 use super::{Error, SettingsStore};
-use crate::settings::{CameraSettings, LogLevel, Settings};
+use crate::settings::{CameraSettings, LogLevel, Settings, WorkflowSettings};
 
 fn store(root: &Path) -> SettingsStore {
     SettingsStore::new(root.join("config/settings.json"), root.join("default-data"))
@@ -26,14 +28,9 @@ fn populated_settings(data_root: PathBuf) -> Settings {
         data_root: Some(data_root),
         recorder_timeout_secs: 23,
 
-        workflow: crate::test_workflow(
-            Some(backend::analysis::OpenAiConfig {
-                api_key: "test-secret-key".into(),
-                base_url: Some("https://provider.example/v1".into()),
-            }),
-            7,
-            2,
-        ),
+        workflow: WorkflowSettings {
+            preset: ModelPreset::FastPreview,
+        },
         log_level: LogLevel::Trace,
         ..Settings::default()
     }
@@ -66,10 +63,38 @@ fn settings_round_trip_and_resolve_runtime_values() {
         resolved.recorder_settings.io_timeout,
         Duration::from_secs(23)
     );
-    assert_eq!(resolved.settings.workflow.models[0].image_limit, 7);
-    assert_eq!(resolved.settings.workflow.evidence.overlap_frame_sets, 2);
+    assert_eq!(resolved.settings.workflow.preset, ModelPreset::FastPreview);
     let bytes = fs::read(&store.settings_path).unwrap();
     assert!(bytes.ends_with(b"}\n"));
+}
+
+#[test]
+fn opening_v5_preserves_recording_settings_and_saving_drops_manual_model_profiles() {
+    let root = tempfile::tempdir().unwrap();
+    let store = store(root.path());
+    let mut expected = populated_settings(root.path().join("selected-data"));
+    expected.workflow = WorkflowSettings::default();
+    let mut old = serde_json::to_value(&expected).unwrap();
+    old["schemaVersion"] = 5.into();
+    old["workflow"] = serde_json::json!({
+        "providers": [{"id": "old", "apiKey": "retired-secret"}],
+        "models": [{"name": "Old model"}],
+        "modelSets": [],
+        "execution": {},
+        "evidence": {}
+    });
+    let original = serde_json::to_vec(&old).unwrap();
+    fs::create_dir_all(store.settings_path.parent().unwrap()).unwrap();
+    fs::write(&store.settings_path, &original).unwrap();
+
+    let loaded = store.load().unwrap().unwrap();
+    assert!(loaded.settings == expected);
+    assert!(loaded.analysis_error.is_none());
+    assert_eq!(fs::read(&store.settings_path).unwrap(), original);
+    store.save(&loaded.settings).unwrap();
+    let published: serde_json::Value =
+        serde_json::from_slice(&fs::read(&store.settings_path).unwrap()).unwrap();
+    assert_eq!(published, serde_json::to_value(&expected).unwrap());
 }
 
 #[test]
@@ -150,12 +175,11 @@ fn malformed_optional_sections_keep_recording_usable_and_leave_the_source_file_u
         fs::write(&store.settings_path, &bytes).unwrap();
         let loaded = store.load().unwrap().unwrap();
         loaded.settings.validate_recording().unwrap();
-        let warning = if key == "initiallyIncludedInAnalysis" {
-            loaded.participation_error
+        if key == "initiallyIncludedInAnalysis" {
+            assert!(loaded.participation_error.unwrap().contains(key));
         } else {
-            loaded.analysis_error
-        };
-        assert!(warning.unwrap().contains(key));
+            assert!(loaded.analysis_error.unwrap().contains("preset"));
+        }
         assert_eq!(fs::read(&store.settings_path).unwrap(), bytes);
     }
 }

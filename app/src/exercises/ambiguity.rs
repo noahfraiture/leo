@@ -1,8 +1,8 @@
-//! Optional authoring assistance using the configured text-capable model.
+//! Optional checklist clarification using the saved analysis preset.
 use super::state::ExerciseContext;
 use crate::{
-    inference::InferenceGate,
-    settings::{ResolvedSettings, WorkflowSettings},
+    inference::{DesktopModels, InferenceGate},
+    views::SettingsContext,
 };
 use backend::model::ModelClient;
 use dioxus::prelude::*;
@@ -12,9 +12,15 @@ use uuid::Uuid;
 pub fn AmbiguityCheck(exercise_id: Uuid) -> Element {
     let context = use_context::<ExerciseContext>();
     let state = context.state;
-    let workflow = use_context::<ResolvedSettings>().settings.workflow;
+    let models = use_context::<DesktopModels>();
+    let settings = use_context::<SettingsContext>();
+    let preset = settings.state.read().saved_preset();
     let gate = use_context::<InferenceGate>();
-    let occupied = gate.active.read().as_ref().map(|task| task.label.clone());
+    let occupied = gate
+        .active
+        .read()
+        .as_ref()
+        .map(|task| task.detail.clone().unwrap_or_else(|| task.label.clone()));
     let page = state.read();
     let editor = &page.configurations[&exercise_id];
     let ready = !editor.draft.checklist.criteria.is_empty()
@@ -24,11 +30,6 @@ pub fn AmbiguityCheck(exercise_id: Uuid) -> Element {
             .criteria
             .iter()
             .all(|c| !c.text.trim().is_empty());
-    let selected = workflow.models.first().map(|model| model.id.clone());
-    let model = selected
-        .as_deref()
-        .ok_or_else(|| "Add a checklist review model in Settings to use this option.".to_owned())
-        .and_then(|id| workflow.resolve_model(id).map_err(|e| e.to_string()));
     rsx! {
         section {
             class: "flex flex-wrap items-center gap-3",
@@ -36,14 +37,10 @@ pub fn AmbiguityCheck(exercise_id: Uuid) -> Element {
             button {
                 id: "exercise-check-ambiguity",
                 class: "btn btn-outline btn-sm",
-                disabled: !ready || editor.checking || occupied.is_some() || model.is_err(),
-                onclick: {
-                    let workflow = workflow.clone();
-                    let selected = selected.clone();
-                    move |_| {
-                        if let Some(id) = selected.clone() {
-                            request(context.clone(), exercise_id, workflow.clone(), id, gate);
-                        }
+                disabled: !ready || editor.checking || occupied.is_some() || preset.is_none(),
+                onclick: move |_| {
+                    if let Some(preset) = preset {
+                        request(context.clone(), exercise_id, models.clone(), preset, gate);
                     }
                 },
                 if editor.checking {
@@ -55,9 +52,7 @@ pub fn AmbiguityCheck(exercise_id: Uuid) -> Element {
             if let Some(s) = &editor.checked {
                 p { role: "status", class: "text-sm", "{s}" }
             }
-            if let Err(ref e) = model {
-                small { class: "opacity-70", "{e}" }
-            } else if let Some(ref task) = occupied {
+            if let Some(ref task) = occupied {
                 small { class: "opacity-70", "Model in use: {task}" }
             }
         }
@@ -66,8 +61,8 @@ pub fn AmbiguityCheck(exercise_id: Uuid) -> Element {
 fn request(
     mut context: ExerciseContext,
     id: Uuid,
-    workflow: WorkflowSettings,
-    model_id: String,
+    models: DesktopModels,
+    preset: backend::runtime::ModelPreset,
     gate: InferenceGate,
 ) {
     let mut page = context.state.write();
@@ -90,20 +85,13 @@ fn request(
     editor.checked = None;
     drop(page);
     dioxus::dioxus_core::spawn_forever(async move {
-        let _lease = lease;
         let result = async {
-            let model = workflow
-                .resolve_model(&model_id)
-                .map_err(|e| e.to_string())?;
-            let provider = workflow
-                .providers
-                .iter()
-                .find(|p| p.id == model.provider.id)
-                .ok_or("The selected provider is unavailable.")?;
+            let configuration = models.configuration(preset);
+            let provider = models.connect(&configuration.model, &lease).await?;
             let client = ModelClient::new(
-                provider,
-                &model.profile,
-                Duration::from_secs(workflow.execution.request_timeout_seconds),
+                &provider,
+                &configuration.model.profile,
+                Duration::from_secs(configuration.execution.request_timeout_seconds),
             )
             .map_err(|e| e.to_string())?;
             backend::exercise::check_for_ambiguity(&draft, &client)

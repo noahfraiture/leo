@@ -41,7 +41,7 @@ impl Harness {
         )
         .expect("test recorder runtime should start");
         let workflow = OperatorState::new(
-            crate::test_settings(cameras, None, 5, 0),
+            crate::test_settings(cameras),
             temporary.path().join("sessions"),
             recorder,
         )

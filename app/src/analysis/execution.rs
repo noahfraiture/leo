@@ -1,26 +1,24 @@
-use backend::analysis::{
-    CreateRun, EvidencePolicy, ExecuteRun, RunSnapshot, create_run, execute_run,
-};
+use backend::analysis::{CreateRun, RunError, RunSnapshot, create_run, execute_run_with_model};
 use dioxus::prelude::*;
 use uuid::Uuid;
 
 use crate::{
     exercises::ExerciseContext,
-    inference::InferenceGate,
+    inference::{DesktopModels, InferenceGate, InferenceLease},
     operator::{OperatorState, SessionRunState},
-    settings::ResolvedSettings,
 };
 
 use super::{AnalysisContext, state::ActiveRun};
 
-/// Start a new saved run from exactly the operator's published configuration and selected models.
+/// Freeze the published exercise and saved preset before starting the run.
 pub fn start(
     mut context: AnalysisContext,
     operator: Signal<OperatorState>,
     exercises: ExerciseContext,
-    settings: ResolvedSettings,
+    models: DesktopModels,
     gate: InferenceGate,
     session_id: Uuid,
+    preset: backend::runtime::ModelPreset,
 ) {
     let prepared = (|| {
         let directory = selected_directory(context, operator, session_id, None)?;
@@ -31,30 +29,15 @@ pub fn start(
             .publication_for_analysis(page.exercise_id)
             .cloned()
             .ok_or("Select a published exercise before starting an analysis.")?;
-        let workflow = &settings.settings.workflow;
-        let model_id = &workflow
-            .models
-            .first()
-            .ok_or("Configure an analysis model in Settings.")?
-            .id;
-        let model = workflow
-            .resolve_model(model_id)
-            .map_err(|error| error.to_string())?;
-        let evidence = &settings.settings.workflow.evidence;
+        let configuration = models.configuration(preset);
         Ok::<_, String>(CreateRun {
             session_directory: directory,
             expected_session_id: session_id,
             exercise_store: exercises.store,
             revision,
-            model,
-            execution: settings.settings.workflow.execution.clone(),
-            evidence_policy: EvidencePolicy {
-                max_window_span_ms: evidence.max_prompt_span_ms,
-                overlap_frame_sets: evidence.overlap_frame_sets,
-                image_size: evidence.image_size,
-                image_detail: evidence.image_detail,
-                ..EvidencePolicy::default()
-            },
+            model: configuration.model,
+            execution: configuration.execution,
+            evidence_policy: configuration.evidence,
         })
     })();
     let request = match prepared {
@@ -81,7 +64,6 @@ pub fn start(
     };
     let mut activity = RunActivity::begin(context, operator, session_id, None);
     dioxus::dioxus_core::spawn_forever(async move {
-        let _lease = lease;
         let result = async {
             let created = create_run(request)
                 .await
@@ -99,15 +81,7 @@ pub fn start(
                     session.selected_run_id = Some(run_id);
                 }
             }
-            execute(
-                context,
-                ExecuteRun {
-                    session_directory: directory,
-                    run_id,
-                    providers: settings.settings.workflow.providers,
-                },
-            )
-            .await
+            execute(context, directory, run_id, &models, &lease).await
         }
         .await;
         if let Err(error) = result {
@@ -117,11 +91,11 @@ pub fn start(
     });
 }
 
-/// Resume with frozen run inputs. Current settings supply credentials, not replacement model choices.
+/// Resume with the original model identity and request policy.
 pub fn resume(
     mut context: AnalysisContext,
     operator: Signal<OperatorState>,
-    settings: ResolvedSettings,
+    models: DesktopModels,
     gate: InferenceGate,
     session_id: Uuid,
     run_id: Uuid,
@@ -145,16 +119,7 @@ pub fn resume(
     }
     let activity = RunActivity::begin(context, operator, session_id, Some(run_id));
     dioxus::dioxus_core::spawn_forever(async move {
-        let _lease = lease;
-        let result = execute(
-            context,
-            ExecuteRun {
-                session_directory: directory,
-                run_id,
-                providers: settings.settings.workflow.providers,
-            },
-        )
-        .await;
+        let result = execute(context, directory, run_id, &models, &lease).await;
         if let Err(error) = result {
             show_error(context, session_id, error);
         }
@@ -162,17 +127,31 @@ pub fn resume(
     });
 }
 
-async fn execute(mut context: AnalysisContext, request: ExecuteRun) -> Result<(), String> {
-    let run_id = request.run_id;
-    let result = execute_run(request, move |snapshot: RunSnapshot| {
-        if snapshot.inputs.id == run_id {
-            context.state.write().apply_snapshot(snapshot);
-        }
-    })
+async fn execute(
+    mut context: AnalysisContext,
+    directory: std::path::PathBuf,
+    run_id: Uuid,
+    models: &DesktopModels,
+    lease: &InferenceLease,
+) -> Result<(), String> {
+    execute_run_with_model(
+        directory,
+        run_id,
+        async |model| {
+            models
+                .connect(model, lease)
+                .await
+                .map_err(RunError::Invalid)
+        },
+        move |snapshot: RunSnapshot| {
+            if snapshot.inputs.id == run_id {
+                context.state.write().apply_snapshot(snapshot);
+            }
+        },
+    )
     .await
-    .map_err(|error| error.to_string())?;
-    context.state.write().apply_snapshot(result);
-    Ok(())
+    .map(|_| ())
+    .map_err(|error| error.to_string())
 }
 
 /// Reject queued actions before they can bind old cached results to another recording folder.

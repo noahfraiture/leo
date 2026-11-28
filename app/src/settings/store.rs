@@ -112,10 +112,15 @@ impl SettingsStore {
             serde_json::from_slice(&bytes).map_err(|_| Error::ParseSettings {
                 path: self.settings_path.clone(),
             })?;
-        if let Some(version) = value
+        let version = value
             .get("schemaVersion")
             .and_then(serde_json::Value::as_u64)
-            .and_then(|version| u32::try_from(version).ok())
+            .and_then(|version| u32::try_from(version).ok());
+        if version == Some(5) {
+            // The next explicit Save persists the new format. Opening Leo does not rewrite the file.
+            value["schemaVersion"] = super::model::SETTINGS_SCHEMA_VERSION.into();
+            value["workflow"] = serde_json::json!(super::WorkflowSettings::default());
+        } else if let Some(version) = version
             && version != super::model::SETTINGS_SCHEMA_VERSION
         {
             return Err(Error::InvalidSettings(super::ValidationErrors(vec![
@@ -132,7 +137,7 @@ impl SettingsStore {
                 serde_json::from_value::<super::WorkflowSettings>(value.clone()).is_ok()
             }) {
                 analysis_parse_error = Some(
-                    "Invalid workflow section in Settings; correct it before using this feature."
+                    "Choose an analysis preset in Settings and save it to enable new model requests."
                         .into(),
                 );
                 object.insert(

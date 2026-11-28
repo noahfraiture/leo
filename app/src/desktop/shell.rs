@@ -37,8 +37,15 @@ pub fn App() -> Element {
         draft,
         initial_route,
     } = use_context::<InitialSettings>();
-    let settings =
-        use_hook(move || Signal::new_in_scope(SettingsPageState::new(draft), ScopeId::ROOT));
+    let preset_error = match &bootstrap {
+        Bootstrap::Ready { config, .. } => config.analysis_error.clone(),
+        _ => None,
+    };
+    let settings = use_hook(move || {
+        let mut page = SettingsPageState::new(draft);
+        page.preset_error = preset_error;
+        Signal::new_in_scope(page, ScopeId::ROOT)
+    });
     use_context_provider(move || SettingsContext {
         state: settings,
         store,

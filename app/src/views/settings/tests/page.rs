@@ -1,5 +1,9 @@
-use super::{super::state::SettingsField, begin_save};
-use crate::{settings::Settings, views::SettingsPageState};
+use super::{super::state::SettingsField, SaveOutcome, begin_save, save_outcome};
+use crate::{
+    settings::{Settings, SettingsStore},
+    views::SettingsPageState,
+};
+use backend::runtime::ModelPreset;
 
 #[test]
 fn valid_draft_begins_save() {
@@ -14,7 +18,7 @@ fn an_in_flight_settings_save_cannot_be_submitted_twice() {
     let mut page = SettingsPageState::new(Settings::default());
     begin_save(&mut page).unwrap();
     assert!(begin_save(&mut page).is_none());
-    page.finish_save(page.draft.clone());
+    page.finish_save(page.draft.clone(), SaveOutcome::Applied);
     assert!(begin_save(&mut page).is_some());
 }
 
@@ -38,20 +42,20 @@ fn failed_begin_save_selects_the_first_camera_with_an_error() {
 }
 
 #[test]
-fn blocked_save_names_the_collapsed_model_group_to_open() {
-    let mut page = SettingsPageState::new(Settings::default());
-    let field = SettingsField::WorkflowNumber {
-        model_id: None,
-        name: "memory",
-    };
-    page.field_errors
-        .insert(field, "Enter a whole number.".into());
-
-    assert!(begin_save(&mut page).is_none());
-    assert!(
-        page.save_error
-            .as_deref()
-            .unwrap()
-            .contains("Resources and evidence")
+fn preset_applies_on_save_while_other_runtime_changes_require_restart() {
+    let root = tempfile::tempdir().unwrap();
+    let store = SettingsStore::new(root.path().join("settings.json"), root.path().join("data"));
+    let active = store.resolve(Settings::default()).unwrap();
+    let mut edits = active.settings.clone();
+    edits.workflow.preset = ModelPreset::FastPreview;
+    assert_eq!(save_outcome(Some(&active), &edits), SaveOutcome::Applied);
+    edits.recorder_timeout_secs += 1;
+    assert_eq!(
+        save_outcome(Some(&active), &edits),
+        SaveOutcome::RestartRequired
+    );
+    assert_eq!(
+        save_outcome(None, &Settings::default()),
+        SaveOutcome::RestartRequired
     );
 }

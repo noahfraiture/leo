@@ -32,14 +32,6 @@ pub use e2e::launch as launch_desktop_e2e;
 pub use media::{launch_clip_playback_probe, launch_playback_probe};
 use route::Route;
 
-#[cfg(test)]
-fn test_openai_config() -> backend::analysis::OpenAiConfig {
-    backend::analysis::OpenAiConfig {
-        api_key: "test-api-key".into(),
-        base_url: Some("http://provider.example/v1".into()),
-    }
-}
-
 #[cfg(all(test, feature = "paid-openai-evaluations"))]
 fn test_analysis_profile(max_images: usize, overlap: usize) -> backend::profiles::AnalysisProfile {
     backend::profiles::AnalysisProfile {
@@ -56,61 +48,10 @@ fn test_analysis_profile(max_images: usize, overlap: usize) -> backend::profiles
 }
 
 #[cfg(test)]
-fn test_workflow(
-    openai: Option<backend::analysis::OpenAiConfig>,
-    max_images: usize,
-    overlap: usize,
-) -> settings::WorkflowSettings {
-    use backend::model::{ModelProfile, ModelSet, ProviderConnection, Transport};
-    let Some(openai) = openai else {
-        return settings::WorkflowSettings::default();
-    };
-    settings::WorkflowSettings {
-        providers: vec![ProviderConnection {
-            id: "fixture".into(),
-            name: "Fixture connection".into(),
-            api_key: openai.api_key,
-            base_url: openai
-                .base_url
-                .unwrap_or_else(|| "https://api.openai.com/v1".into()),
-            transport: Transport::Responses,
-        }],
-        models: vec![ModelProfile {
-            id: "fixture".into(),
-            name: "Fixture model".into(),
-            provider_id: "fixture".into(),
-            model: "test-model".into(),
-            memory_cost_mib: 0,
-            image_limit: max_images,
-            max_output_tokens: None,
-            reasoning_effort: None,
-        }],
-        model_sets: vec![ModelSet {
-            id: "fixture".into(),
-            name: "Fixture set".into(),
-            reader_ids: vec!["fixture".into()],
-            reviewer_id: "fixture".into(),
-            formatter_id: "fixture".into(),
-        }],
-        evidence: settings::EvidenceSettings {
-            overlap_frame_sets: overlap,
-            ..Default::default()
-        },
-        ..Default::default()
-    }
-}
-
-#[cfg(test)]
-fn test_settings(
-    cameras: Vec<settings::CameraSettings>,
-    openai: Option<backend::analysis::OpenAiConfig>,
-    max_images: usize,
-    overlap: usize,
-) -> settings::Settings {
+fn test_settings(cameras: Vec<settings::CameraSettings>) -> settings::Settings {
     settings::Settings {
         next_camera_id: cameras.iter().map(|camera| camera.id).max().unwrap_or(0) + 1,
         cameras,
-        workflow: test_workflow(openai, max_images, overlap),
-        ..settings::Settings::default()
+        ..Default::default()
     }
 }

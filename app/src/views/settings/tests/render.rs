@@ -6,7 +6,7 @@ use dioxus::{dioxus_core::NoOpMutations, prelude::*};
 
 use super::{Settings, SettingsContext, SettingsPageState};
 use crate::{
-    settings::{CameraSettings, Settings as ApplicationSettings, SettingsStore, WorkflowSettings},
+    settings::{CameraSettings, Settings as ApplicationSettings, SettingsStore},
     test_support::{opening_tag_before, opening_tag_with_marker},
 };
 
@@ -47,7 +47,7 @@ fn render_settings_store() -> SettingsStore {
 }
 
 #[test]
-fn form_composes_all_sections_and_keeps_editable_secrets_local_to_inputs() {
+fn form_renders_the_recording_controls_and_both_analysis_presets() {
     let temporary = tempfile::tempdir().expect("temporary settings root should be created");
     let store = SettingsStore::new(
         temporary.path().join("config/settings.json"),
@@ -63,16 +63,6 @@ fn form_composes_all_sections_and_keeps_editable_secrets_local_to_inputs() {
             control_url: None,
             initially_included_in_analysis: true,
         }],
-        workflow: WorkflowSettings {
-            providers: vec![backend::model::ProviderConnection {
-                id: "render".into(),
-                name: "Test connection".into(),
-                api_key: "render-secret-key".into(),
-                base_url: "http://127.0.0.1:1234/v1".into(),
-                transport: backend::model::Transport::ChatCompletions,
-            }],
-            ..WorkflowSettings::default()
-        },
         ..ApplicationSettings::default()
     };
     let state = SettingsPageState::new(settings);
@@ -84,24 +74,18 @@ fn form_composes_all_sections_and_keeps_editable_secrets_local_to_inputs() {
         "Cameras",
         "Storage",
         "Recording",
-        "Analysis models",
-        "Resources and evidence",
+        "Analysis preset",
+        "Standard",
+        "Fast preview",
         "Application",
     ] {
         assert!(html.contains(heading), "missing {heading:?} in {html}");
     }
-    assert!(html.contains("type=\"password\""), "{html}");
     assert!(html.contains("webkitdirectory"), "{html}");
     assert!(html.contains(&default_data_root), "{html}");
-    assert_eq!(html.matches("render-secret-key").count(), 1, "{html}");
     assert_eq!(
         html.matches("rtsp://render-camera.example/stream").count(),
         1,
-        "{html}"
-    );
-    assert!(
-        opening_tag_with_marker(&html, "input", r#"id="provider-render-key""#)
-            .contains("render-secret-key"),
         "{html}"
     );
     assert!(
@@ -162,7 +146,7 @@ fn settings_controls_are_disabled_while_the_background_save_is_running() {
 #[test]
 fn editing_after_a_save_does_not_present_the_new_values_as_saved() {
     let mut state = SettingsPageState::new(ApplicationSettings::default());
-    state.finish_save(state.draft.clone());
+    state.finish_save(state.draft.clone(), super::state::SaveOutcome::Applied);
     state.draft.recorder_timeout_secs = "31".into();
 
     let html = render_settings(state, None);

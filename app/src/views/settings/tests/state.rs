@@ -75,17 +75,31 @@ fn draft_conversion_reports_camera_and_numeric_fields() {
 }
 
 #[test]
-fn save_completion_does_not_claim_newer_typing_was_persisted() {
+fn the_effective_preset_tracks_the_finished_save_while_later_edits_remain_in_the_draft() {
     let mut page = SettingsPageState::new(Settings::default());
-    page.draft.recorder_timeout_secs = "30".into();
+    page.draft.workflow.preset = ModelPreset::FastPreview;
+    assert_eq!(page.saved_preset(), Some(ModelPreset::Standard));
     let submitted = page.draft.clone();
-    page.draft.recorder_timeout_secs = "45".into();
+    page.draft.workflow.preset = ModelPreset::Standard;
 
-    page.finish_save(submitted.clone());
+    page.finish_save(submitted.clone(), SaveOutcome::Applied);
 
-    assert_eq!(page.draft.recorder_timeout_secs, "45");
+    assert_eq!(page.saved_preset(), Some(ModelPreset::FastPreview));
+    assert_eq!(page.draft.workflow.preset, ModelPreset::Standard);
     assert!(page.has_unsaved_changes());
-    assert!(page.restart_required);
     page.draft = submitted;
     assert!(!page.has_unsaved_changes());
+}
+
+#[test]
+fn repairing_an_invalid_preset_enables_model_work_only_after_the_save_succeeds() {
+    let mut page = SettingsPageState::new(Settings::default());
+    page.preset_error = Some("Invalid saved preset".into());
+    page.draft.workflow.preset = ModelPreset::FastPreview;
+    assert_eq!(page.saved_preset(), None);
+
+    page.finish_save(page.draft.clone(), SaveOutcome::Applied);
+
+    assert_eq!(page.saved_preset(), Some(ModelPreset::FastPreview));
+    assert!(page.preset_error.is_none());
 }

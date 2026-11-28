@@ -33,7 +33,7 @@ fn with_contexts(test: impl FnOnce(&mut VirtualDom, Contexts)) {
     )
     .unwrap();
     let operator = OperatorState::new(
-        crate::test_settings(Vec::new(), None, 5, 0),
+        crate::test_settings(Vec::new()),
         directory.path().join("sessions"),
         recorder,
     )

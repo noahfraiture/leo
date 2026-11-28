@@ -1,5 +1,9 @@
-//! Root-owned admission for formatting and analysis, sharing one model memory allowance.
+//! Root-owned model selection, progress and admission for instructor tasks.
+mod models;
 use dioxus::prelude::*;
+pub use models::DesktopModels;
+#[cfg(feature = "desktop-e2e")]
+pub use models::ModelConfiguration;
 use std::cell::Cell;
 use uuid::Uuid;
 
@@ -8,6 +12,7 @@ use uuid::Uuid;
 pub struct InferenceActivity {
     pub token: Uuid,
     pub label: String,
+    pub detail: Option<String>,
 }
 
 /// Coordinates checklist clarification and recording analysis on the same inference budget.
@@ -34,6 +39,7 @@ impl InferenceGate {
         *active = Some(InferenceActivity {
             token,
             label: label.into(),
+            detail: None,
         });
         drop(active);
         Ok(InferenceLease { gate: self, token })
@@ -43,6 +49,19 @@ impl InferenceGate {
 pub struct InferenceLease {
     gate: InferenceGate,
     token: Uuid,
+}
+impl InferenceLease {
+    /// Only notify the view when the current task's visible progress actually changes.
+    fn set_detail(&self, detail: Option<String>) {
+        let mut active = self.gate.active;
+        let changed = active
+            .peek()
+            .as_ref()
+            .is_some_and(|a| a.token == self.token && a.detail != detail);
+        if changed && let Some(activity) = active.write().as_mut() {
+            activity.detail = detail;
+        }
+    }
 }
 impl Drop for InferenceLease {
     fn drop(&mut self) {

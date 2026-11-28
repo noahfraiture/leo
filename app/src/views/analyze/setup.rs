@@ -2,9 +2,9 @@ use super::labels::count_label;
 use crate::{
     analysis::{self, AnalysisContext, AnalysisTab},
     exercises::ExerciseContext,
-    inference::InferenceGate,
+    inference::{DesktopModels, InferenceGate},
     operator::{OperatorState, SessionRunState},
-    settings::ResolvedSettings,
+    views::SettingsContext,
 };
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -17,7 +17,9 @@ pub fn RunSetup(session_id: Uuid) -> Element {
     let exercises = use_context::<ExerciseContext>();
     let exercise_state = exercises.state;
     let operator = use_context::<Signal<OperatorState>>();
-    let settings = use_context::<ResolvedSettings>();
+    let models = use_context::<DesktopModels>();
+    let settings = use_context::<SettingsContext>();
+    let preset = settings.state.read().saved_preset();
     let gate = use_context::<InferenceGate>();
     let recording = !matches!(operator.read().session, SessionRunState::Idle);
     let history_loading = state
@@ -30,21 +32,6 @@ pub fn RunSetup(session_id: Uuid) -> Element {
         .read()
         .as_ref()
         .map(|activity| activity.label.clone());
-    let selected_model = settings
-        .settings
-        .workflow
-        .models
-        .first()
-        .map(|model| &model.id);
-    let resolved = selected_model
-        .ok_or_else(|| "Add an analysis model in Settings and restart Leo.".to_string())
-        .and_then(|id| {
-            settings
-                .settings
-                .workflow
-                .resolve_model(id)
-                .map_err(|error| error.to_string())
-        });
     let library = exercise_state.read();
     let revision = library.publication_for_analysis(state.read().exercise_id);
     let selected_exercise = revision.map(|r| r.exercise_id);
@@ -56,7 +43,7 @@ pub fn RunSetup(session_id: Uuid) -> Element {
         .collect::<Vec<_>>();
     exercise_choices.sort_by(|a, b| a.1.cmp(&b.1));
     let disabled =
-        history_loading || recording || active.is_some() || revision.is_none() || resolved.is_err();
+        history_loading || recording || active.is_some() || revision.is_none() || preset.is_none();
     let summary = revision.map(|exercise| {
         (
             exercise.edit_version,
@@ -96,19 +83,16 @@ pub fn RunSetup(session_id: Uuid) -> Element {
                         }
                     }
                 }
-
             }
             if let Some((version, checkpoints, clips, photos)) = summary {
                 p { class: "my-3 text-sm opacity-70",
                     "Published revision {version} · {checkpoints}"
+                    if let Some(preset) = preset { " · {preset.label()}" }
                 }
                 div { class: "mb-3 text-sm",
                     span { class: "font-medium", "Instructor examples" }
                     span { class: "ml-2", "{clips} · {photos}" }
                 }
-            }
-            if let Err(ref error) = resolved {
-                p { class: "mt-3 text-sm text-warning", "{error}" }
             }
             if revision.is_none() {
                 p { class: "mt-3 text-sm",
@@ -133,13 +117,15 @@ pub fn RunSetup(session_id: Uuid) -> Element {
                 class: "btn btn-primary mt-3",
                 disabled,
                 onclick: move |_| {
+                    let Some(preset) = preset else { return };
                     analysis::start(
                         context,
                         operator,
                         exercises.clone(),
-                        settings.clone(),
+                        models.clone(),
                         gate,
                         session_id,
+                        preset,
                     );
                 },
                 "Start analysis"

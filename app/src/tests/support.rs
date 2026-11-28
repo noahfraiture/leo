@@ -58,7 +58,13 @@ fn render_root(props: RenderRootProps) -> Element {
             .take()
             .expect("render root should take operator state once")
     });
-    let settings = use_signal(|| SettingsPageState::new(ApplicationSettings::default()));
+    let initial_workflow = workflow.clone();
+    let settings = use_signal(move || {
+        SettingsPageState::new(ApplicationSettings {
+            workflow: initial_workflow,
+            ..Default::default()
+        })
+    });
     let analysis = use_hook(move || {
         Signal::new_in_scope(
             initial_analysis.lock().unwrap().take().unwrap(),
@@ -77,6 +83,9 @@ fn render_root(props: RenderRootProps) -> Element {
             ..ApplicationSettings::default()
         })
         .expect("render settings resolve");
+    let models =
+        crate::inference::DesktopModels::local(settings_store.default_data_root.join("models"));
+    use_context_provider(move || models);
     use_context_provider(move || resolved);
     use_context_provider(|| crate::analysis::AnalysisContext { state: analysis });
     let exercise_store =
@@ -130,7 +139,7 @@ impl RenderHarness {
         )
         .expect("test recorder runtime should start");
         let operator = OperatorState::new(
-            crate::test_settings(cameras, Some(crate::test_openai_config()), 5, 0),
+            crate::test_settings(cameras),
             temporary.path().join("sessions"),
             recorder,
         )
