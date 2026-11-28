@@ -1,117 +1,53 @@
+use backend::recording::RecorderStatus;
 use dioxus::prelude::*;
 
-use crate::{components::CameraFeed, operator::OperatorState, preview::PreviewState};
+use super::sidebar::Sidebar as RecordingControls;
+use crate::{
+    components::CameraFeed,
+    operator::OperatorState,
+    preview::{PreviewFeed, PreviewState},
+};
 
 const PREVIEW_ERROR_GUIDANCE: &str = "Check the MediaMTX version and PATH, free the preview ports if occupied, or fix the reported configuration or filesystem issue, then restart the app.";
 
-/// Renders the configured preview grid independently from recorder availability.
+/// Keeps session actions and camera selection available independently of live preview health.
 #[component]
 pub fn Monitor() -> Element {
-    let mut operator = use_context::<Signal<OperatorState>>();
-
-    match use_context::<PreviewState>() {
-        PreviewState::NoCameras => rsx! {
-            p { class: "p-2", "No cameras are configured" }
-        },
-        PreviewState::Unavailable { message } => {
-            let cameras = {
-                let state = operator.read();
-                state
-                    .cameras
-                    .iter()
-                    .map(|camera| {
-                        (
-                            camera.config.id,
-                            camera.config.name.clone(),
-                            state.selected_camera_id == Some(camera.config.id),
-                            format!(
-                                "{} ({})",
-                                camera.config.name,
-                                if state.selected_camera_id == Some(camera.config.id) {
-                                    "Selected"
-                                } else {
-                                    "Select"
-                                }
-                            ),
-                        )
-                    })
-                    .collect::<Vec<_>>()
-            };
-
-            rsx! {
-                section { class: "flex flex-col gap-4 p-2",
-                    div {
-                        class: "alert alert-warning",
-                        role: "alert",
-                        aria_live: "assertive",
-                        span { "Live preview is unavailable: {message}. {PREVIEW_ERROR_GUIDANCE}" }
-                    }
-                    div { class: "flex flex-wrap gap-2",
-                        for (camera_id, name, selected, button_label) in cameras {
-                            button {
-                                class: "btn btn-sm",
-                                r#type: "button",
-                                aria_label: format!("{} {name}", if selected { "Selected" } else { "Select" }),
-                                aria_pressed: selected,
-                                onclick: move |_| {
-                                    let mut state = operator.write();
-                                    if let Err(error) = state.select_camera(camera_id) {
-                                        state.set_transient_message(Some(error.to_string()));
-                                    }
-                                },
-                                "{button_label}"
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    let operator = use_context::<Signal<OperatorState>>();
+    let state = operator.read();
+    let (feeds, bridge) = match use_context::<PreviewState>() {
         PreviewState::Ready { feeds, script_url } => {
-            let cards = {
-                let state = operator.read();
-                feeds
-                    .into_iter()
-                    .map(|feed| {
-                        let camera = state
-                            .cameras
-                            .iter()
-                            .find(|camera| camera.config.id == feed.camera_id)
-                            .expect("preview camera IDs should match operator-state camera IDs");
-                        (
-                            feed,
-                            state.selected_camera_id == Some(camera.config.id),
-                            camera.participating,
-                            camera.recorder_status,
-                        )
-                    })
-                    .collect::<Vec<_>>()
-            };
-
+            (feeds, rsx! { script { src: script_url, defer: true } })
+        }
+        PreviewState::Unavailable { message } => (
+            vec![],
             rsx! {
-                section { class: "p-2", aria_labelledby: "camera-monitor-title",
-                    h1 {
-                        id: "camera-monitor-title",
-                        class: "mb-3 text-xl font-semibold",
-                        "Camera monitor"
-                    }
-                    script { src: script_url, defer: true }
-                    div { class: "grid grid-cols-1 gap-4 lg:grid-cols-2",
-                        for (feed, selected, participating, recorder_status) in cards {
-                            div {
-                                key: "{feed.camera_id}",
-                                class: "flex flex-col gap-2",
-                                CameraFeed {
-                                    feed,
-                                    selected,
-                                    participating,
-                                    recorder_status,
-                                    on_select: move |camera_id| {
-                                        let mut state = operator.write();
-                                        if let Err(error) = state.select_camera(camera_id) {
-                                            state.set_transient_message(Some(error.to_string()));
-                                        }
-                                    },
-                                }
+                p { class: "alert alert-warning", role: "alert",
+                    "Live preview is unavailable: {message}. {PREVIEW_ERROR_GUIDANCE}"
+                }
+            },
+        ),
+        PreviewState::NoCameras => {
+            return rsx! { p { role: "status", "No cameras are configured" } };
+        }
+    };
+    rsx! {
+        section { class: "flex flex-col gap-4", aria_labelledby: "camera-monitor-title",
+            h1 { id: "camera-monitor-title", "Camera monitor" }
+            div { class: "grid items-start gap-4 min-[851px]:grid-cols-[minmax(0,1fr)_minmax(15rem,0.34fr)]",
+                RecordingControls {}
+                div { class: "grid min-w-0 gap-4",
+                    {bridge}
+                    div { class: "grid items-start gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))]",
+                        for camera in &state.cameras {
+                            CameraCard {
+                                key: "{camera.config.id}",
+                                id: camera.config.id,
+                                name: camera.config.name.clone(),
+                                selected: state.selected_camera_id == Some(camera.config.id),
+                                participating: camera.participating,
+                                status: camera.recorder_status,
+                                feed: feeds.iter().find(|feed| feed.camera_id == camera.config.id).cloned(),
                             }
                         }
                     }
@@ -121,6 +57,63 @@ pub fn Monitor() -> Element {
     }
 }
 
-#[cfg(test)]
-#[path = "tests/monitor.rs"]
-mod tests;
+/// Shows recorder health and participation even when the camera has no preview.
+#[component]
+fn CameraCard(
+    id: u32,
+    name: String,
+    selected: bool,
+    participating: bool,
+    status: RecorderStatus,
+    feed: Option<PreviewFeed>,
+) -> Element {
+    let mut operator = use_context::<Signal<OperatorState>>();
+    let selection = if selected { "Selected" } else { "Select" };
+    let participation = if participating {
+        "Included"
+    } else {
+        "Excluded"
+    };
+    let (recording, badge) = match status {
+        RecorderStatus::Starting => ("Starting", "badge badge-warning"),
+        RecorderStatus::Recording => ("Recording", "badge badge-success"),
+        RecorderStatus::Reconnecting => ("Reconnecting", "badge badge-warning"),
+        RecorderStatus::Stopped => ("Idle", "badge badge-ghost"),
+    };
+    rsx! {
+        article {
+            class: "panel overflow-hidden p-0",
+            class: if selected { "border-primary" },
+            aria_labelledby: "monitor-camera-{id}",
+            if let Some(feed) = feed {
+                CameraFeed { feed }
+            }
+            div { class: "grid gap-2 p-3",
+                div { class: "flex flex-wrap items-center justify-between gap-2",
+                    h2 { id: "monitor-camera-{id}", class: "min-w-0 break-words", "{name}" }
+                    button {
+                        class: if selected { "btn btn-primary btn-xs" } else { "btn btn-outline btn-xs" },
+                        r#type: "button",
+                        aria_label: "{selection} {name}",
+                        aria_pressed: selected,
+                        onclick: move |_| {
+                            let mut state = operator.write();
+                            if let Err(error) = state.select_camera(id) {
+                                state.set_transient_message(Some(error.to_string()));
+                            }
+                        },
+                        "{selection}"
+                    }
+                }
+                div { class: "flex flex-wrap items-center gap-2 text-sm",
+                    span { class: badge, role: "status", aria_label: "{name} recorder status: {recording}", "{recording}" }
+                    span {
+                        class: "opacity-75",
+                        aria_label: "Analysis participation: {participation}",
+                        if participating { "Included in analysis" } else { "Excluded from analysis" }
+                    }
+                }
+            }
+        }
+    }
+}

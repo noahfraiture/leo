@@ -36,12 +36,6 @@ fn route_content(route: Route, availability: RuntimeAvailability) -> Element {
                 None,
             );
         }
-        (Route::Monitor {}, Ready { .. }) => return rsx! {
-            div { class: "grid items-start gap-4 min-[851px]:grid-cols-[minmax(0,1fr)_18rem]",
-                Outlet::<Route> {}
-                aside { class: "panel", super::monitor::Sidebar {} }
-            }
-        },
         (Route::Settings {}, _) => return rsx! {
             div { class: "grid items-start gap-4 min-[851px]:grid-cols-[18rem_minmax(0,1fr)]",
                 aside { class: "panel", super::settings::SettingsSidebar {} }

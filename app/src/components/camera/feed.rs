@@ -1,19 +1,12 @@
-use backend::recording::RecorderStatus;
 use dioxus::prelude::*;
 
 use crate::preview::PreviewFeed;
 
 const READER_PROGRAM: &str = include_str!("reader.js");
 
-/// Renders one stable live preview with independent analysis and recorder status.
+/// Owns one mounted camera's live reader and its preview error state.
 #[component]
-pub fn CameraFeed(
-    feed: PreviewFeed,
-    selected: bool,
-    participating: bool,
-    recorder_status: RecorderStatus,
-    on_select: EventHandler<u32>,
-) -> Element {
+pub fn CameraFeed(feed: PreviewFeed) -> Element {
     let mut error = use_signal(|| None::<String>);
     let mut player_channel = use_signal(|| None::<document::Eval>);
     // A delayed script/configuration delivery must not claim a later mount with the same DOM ID.
@@ -45,95 +38,25 @@ pub fn CameraFeed(
         }
     });
 
-    let participation = if participating {
-        "Included"
-    } else {
-        "Excluded"
-    };
-    let recorder_status = recorder_status_label(recorder_status);
-    let selection_label = format!(
-        "{} {}",
-        if selected { "Selected" } else { "Select" },
-        feed.name
-    );
-    let camera_id = feed.camera_id;
-
     rsx! {
-        article {
-            class: if selected {
-                "card w-full border border-primary bg-base-100"
-            } else {
-                "card w-full border border-base-300 bg-base-100"
-            },
-
-            figure {
-                class: "relative aspect-video bg-base-200",
-
-                video {
-                    id: feed.video_id.clone(),
-                    "data-preview-owner": mount_id,
-                    class: "h-full w-full object-cover",
-                    autoplay: true,
-                    muted: true,
-                    playsinline: true,
-                }
-
-                if let Some(message) = error() {
-                    p {
-                        class: "absolute inset-0 flex items-center justify-center bg-base-300/90 p-4 text-center",
-                        role: "alert",
-                        aria_live: "assertive",
-                        "{message}"
-                    }
-                }
+        figure { class: "relative aspect-video overflow-hidden bg-neutral text-neutral-content",
+            video {
+                id: feed.video_id.clone(),
+                "data-preview-owner": mount_id,
+                class: "absolute inset-0 h-full w-full object-contain",
+                aria_label: "Live preview of {feed.name}",
+                autoplay: true,
+                muted: true,
+                playsinline: true,
             }
-
-            div {
-                class: "card-body gap-3 p-4",
-
-                div {
-                    class: "flex flex-wrap items-center justify-between gap-2",
-
-                    h2 {
-                        class: "card-title",
-                        "{feed.name}"
-                    }
-
-                    button {
-                        class: "btn btn-sm",
-                        r#type: "button",
-                        aria_label: selection_label,
-                        aria_pressed: selected,
-                        onclick: move |_| on_select.call(camera_id),
-                        if selected { "Selected" } else { "Select" }
-                    }
-                }
-
-                div {
-                    class: "flex flex-wrap gap-2",
-                    span {
-                        class: "badge badge-outline",
-                        aria_label: "Analysis participation: {participation}",
-                        "{participation}"
-                    }
-                    span {
-                        class: "badge badge-outline",
-                        aria_label: "Recorder status: {recorder_status}",
-                        role: "status",
-                        aria_live: "polite",
-                        "{recorder_status}"
-                    }
+            if let Some(message) = error() {
+                p {
+                    class: "absolute inset-0 grid place-items-center bg-neutral p-3 text-center text-sm",
+                    role: "alert",
+                    aria_live: "assertive",
+                    "{message}"
                 }
             }
         }
-    }
-}
-
-fn recorder_status_label(status: RecorderStatus) -> &'static str {
-    match status {
-        RecorderStatus::Starting => "Starting",
-        RecorderStatus::Recording => "Recording",
-        RecorderStatus::Reconnecting => "Reconnecting",
-        RecorderStatus::Stopped => "Idle",
     }
 }
