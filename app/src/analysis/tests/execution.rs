@@ -47,7 +47,9 @@ fn with_contexts(test: impl FnOnce(&mut VirtualDom, Contexts)) {
         },
     );
     dom.rebuild(&mut NoOpMutations);
-    let contexts = contexts.borrow().unwrap();
+    let (mut analysis, operator) = contexts.borrow().unwrap();
+    analysis.state.write().tab = super::super::AnalysisTab::Evaluate;
+    let contexts = (analysis, operator);
     test(&mut dom, contexts);
     drop(dom);
     runtime.shutdown().unwrap();
@@ -133,12 +135,7 @@ fn changed_recording_folder_cannot_admit_work_from_its_old_cached_history() {
             let session = page.sessions.get_mut(&session_id).unwrap();
             session.directory = "/removed-original".into();
             session.loaded = true;
-            session
-                .runs
-                .get_mut(&run_id)
-                .unwrap()
-                .assessment_draft
-                .saving = true;
+            session.runs.get_mut(&run_id).unwrap().saving_review = true;
         });
 
         for run in [None, Some(run_id)] {
@@ -187,23 +184,29 @@ fn existing_run_work_requires_an_available_cached_run() {
                 run_id,
                 backend::analysis::RunStage::Ready,
             ));
-            page.sessions.get_mut(&session_id).unwrap().directory = directory.clone();
+            let session = page.sessions.get_mut(&session_id).unwrap();
+            session.directory = directory.clone();
+            session.selected_run_id = Some(run_id);
         });
         assert_eq!(
             selected_directory(context, operator, session_id, Some(run_id)).unwrap(),
             directory
         );
+        // A queued Start now belongs to the previous setup view.
+        assert!(selected_directory(context, operator, session_id, None).is_err());
+        {
+            let mut page = context.state.write();
+            let session = page.sessions.get_mut(&session_id).unwrap();
+            session.runs.get_mut(&run_id).unwrap().available = false;
+        }
+        assert!(selected_directory(context, operator, session_id, Some(run_id)).is_err());
         context
             .state
             .write()
             .sessions
             .get_mut(&session_id)
             .unwrap()
-            .runs
-            .get_mut(&run_id)
-            .unwrap()
-            .available = false;
-        assert!(selected_directory(context, operator, session_id, Some(run_id)).is_err());
+            .selected_run_id = None;
         assert_eq!(
             selected_directory(context, operator, session_id, None).unwrap(),
             directory
@@ -228,15 +231,19 @@ fn pending_review_decision_blocks_only_its_existing_runs_model_actions() {
             }
             let session = page.sessions.get_mut(&session_id).unwrap();
             session.directory = directory.clone();
-            session
-                .runs
-                .get_mut(&run_id)
-                .unwrap()
-                .assessment_draft
-                .saving = true;
+            session.selected_run_id = Some(run_id);
+            session.runs.get_mut(&run_id).unwrap().saving_review = true;
         });
         assert!(selected_directory(context, operator, session_id, Some(run_id)).is_err());
         for run in [None, Some(other_run)] {
+            context
+                .state
+                .write()
+                .sessions
+                .get_mut(&session_id)
+                .unwrap()
+                .selected_run_id = run;
+            assert!(selected_directory(context, operator, session_id, Some(run_id)).is_err());
             assert_eq!(
                 selected_directory(context, operator, session_id, run).unwrap(),
                 directory
@@ -248,11 +255,17 @@ fn pending_review_decision_blocks_only_its_existing_runs_model_actions() {
             .sessions
             .get_mut(&session_id)
             .unwrap()
+            .selected_run_id = Some(run_id);
+        context
+            .state
+            .write()
+            .sessions
+            .get_mut(&session_id)
+            .unwrap()
             .runs
             .get_mut(&run_id)
             .unwrap()
-            .assessment_draft
-            .saving = false;
+            .saving_review = false;
         assert_eq!(
             selected_directory(context, operator, session_id, Some(run_id)).unwrap(),
             directory

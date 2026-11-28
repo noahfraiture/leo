@@ -7,7 +7,7 @@ mod review;
 mod state;
 mod storage;
 
-pub use execution::{recheck, resume, start};
+pub use execution::{resume, start};
 pub use playback::{PlaybackSource, seek_playback};
 pub use references::load_references;
 pub use review::{save_assessment, save_checkpoint};

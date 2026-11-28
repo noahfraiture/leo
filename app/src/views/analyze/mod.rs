@@ -13,6 +13,8 @@ mod references;
 mod findings_tests;
 mod labels;
 mod progress;
+mod recordings;
+mod history;
 #[cfg(all(test, unix))]
 #[path = "tests/render.rs"]
 mod render_tests;

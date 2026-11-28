@@ -12,10 +12,10 @@ pub fn FrozenRunSettings(
     execution: ExecutionPolicy,
     evidence: EvidencePolicy,
 ) -> Element {
-    let rows = [(
-        "Scan, consolidation and independent closer look",
-        &model.profile,
-    )];
+    let model = &model.profile;
+    let output_limit = model
+        .max_output_tokens
+        .map_or_else(|| "Provider default".into(), |n| n.to_string());
     let image_size = match evidence.image_size {
         ImageSizePolicy::Original => "Original resolution".into(),
         ImageSizePolicy::MaximumLongEdge(pixels) => {
@@ -32,47 +32,9 @@ pub fn FrozenRunSettings(
             id: "analysis-frozen-settings",
             class: "rounded-box border border-base-300 p-3 text-sm",
             summary { class: "font-semibold", "Settings saved with this run" }
-            p { class: "mt-3",
-                "Resume keeps these models and limits. To use changed settings, start a new run after restarting Leo."
-            }
-            p { class: "mt-2",
-                "Image limits include reference images when that option is enabled."
-            }
-            div { class: "mt-3 overflow-x-auto",
-                table { class: "table table-sm",
-                    thead {
-                        tr {
-                            th { "Role" }
-                            th { "Model" }
-                            th { "Images / request" }
-                            th { "Output tokens / request" }
-                            th { "Memory allowance" }
-                            th { "Reasoning effort" }
-                        }
-                    }
-                    tbody {
-                        for (role, model) in rows {
-                            tr {
-                                td { "{role}" }
-                                td {
-                                    p { class: "font-medium", "{model.name}" }
-                                    p { class: "break-all", "{model.model}" }
-                                }
-                                td { "{model.image_limit}" }
-                                td {
-                                    {
-                                        model
-                                            .max_output_tokens
-                                            .map(|tokens| tokens.to_string())
-                                            .unwrap_or_else(|| "Provider default".into())
-                                    }
-                                }
-                                td { "{model.memory_cost_mib} MiB" }
-                                td { {model.reasoning_effort.as_deref().unwrap_or("Provider default")} }
-                            }
-                        }
-                    }
-                }
+            p { class: "mt-3 font-medium", "{model.name} · {model.model}" }
+            p { class: "text-sm",
+                "{model.image_limit} images per request · {output_limit} output tokens"
             }
             div { class: "mt-3 flex flex-col gap-1",
                 p {

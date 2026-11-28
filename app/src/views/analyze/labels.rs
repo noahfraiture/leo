@@ -1,4 +1,33 @@
+pub use crate::media::{timeline, timestamp};
 use backend::analysis::{Judgment, RunStage};
+use backend::session::SessionCamera;
+
+pub fn count_label(count: usize, noun: &str) -> String {
+    let suffix = if count == 1 { "" } else { "s" };
+    format!("{count} {noun}{suffix}")
+}
+
+/// Names frozen in the selected recording, shared by its player and evidence links.
+#[derive(Clone)]
+pub struct RecordedCameras(pub Vec<SessionCamera>);
+
+impl RecordedCameras {
+    pub fn name(&self, id: u32) -> String {
+        let Some(name) = self
+            .0
+            .iter()
+            .find(|c| c.id == id)
+            .map(|c| c.name.trim())
+            .filter(|name| !name.is_empty())
+        else {
+            return format!("Camera {id}");
+        };
+        if self.0.iter().any(|c| c.id != id && c.name.trim() == name) {
+            return format!("{name} (Camera {id})");
+        }
+        name.to_owned()
+    }
+}
 
 pub fn judgment_label(judgment: Judgment) -> &'static str {
     match judgment {
@@ -21,30 +50,10 @@ pub fn stage_label(stage: RunStage) -> &'static str {
         RunStage::Preparing => "Preparing evidence",
         RunStage::Scanning => "Scanning the complete checklist",
         RunStage::Consolidating => "Assembling checklist results",
-        RunStage::Rechecking => "Taking a closer look",
+        RunStage::Rechecking => "Checking uncertain findings",
         RunStage::Ready => "Ready for review",
         RunStage::Paused => "Processing paused",
     }
-}
-
-/// Session-relative time shown consistently in citations, playback bounds, and recording durations.
-pub fn timeline(milliseconds: u64) -> String {
-    let seconds = milliseconds / 1000;
-    if seconds >= 3600 {
-        format!(
-            "{}:{:02}:{:02}",
-            seconds / 3600,
-            seconds / 60 % 60,
-            seconds % 60
-        )
-    } else {
-        format!("{}:{:02}", seconds / 60, seconds % 60)
-    }
-}
-
-/// Evidence timestamps retain milliseconds so nearby samples are distinguishable.
-pub fn timestamp(milliseconds: u64) -> String {
-    format!("{}.{:03}", timeline(milliseconds), milliseconds % 1000)
 }
 
 pub fn recorded_at(milliseconds: i64) -> String {

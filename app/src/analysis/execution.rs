@@ -21,20 +21,25 @@ pub fn start(
     settings: ResolvedSettings,
     gate: InferenceGate,
     session_id: Uuid,
-    model_profile_id: String,
 ) {
     let prepared = (|| {
         let directory = selected_directory(context, operator, session_id, None)?;
+        let page = context.state.read();
         let revision = exercises
             .state
             .read()
-            .selected_revision()
-            .ok_or("Save the exercise configuration before starting analysis.")?;
+            .publication_for_analysis(page.exercise_id)
+            .cloned()
+            .ok_or("Select a published exercise before starting an analysis.")?;
         let workflow = &settings.settings.workflow;
+        let model_id = page
+            .model_profile_id
+            .as_deref()
+            .or_else(|| workflow.models.first().map(|model| model.id.as_str()))
+            .ok_or("Select a model for the analysis.")?;
         let model = workflow
-            .resolve_model(&model_profile_id)
+            .resolve_model(model_id)
             .map_err(|error| error.to_string())?;
-        let options = context.state.read();
         let evidence = &settings.settings.workflow.evidence;
         Ok::<_, String>(CreateRun {
             session_directory: directory,
@@ -48,8 +53,7 @@ pub fn start(
                 overlap_frame_sets: evidence.overlap_frame_sets,
                 image_size: evidence.image_size,
                 image_detail: evidence.image_detail,
-                reference_images: options.reference_images,
-                automatic_recheck: options.automatic_recheck,
+                ..EvidencePolicy::default()
             },
         })
     })();
@@ -207,12 +211,25 @@ fn selected_directory(
     if session.is_some_and(|session| session.loading) {
         return Err("Wait for this recording's saved history to finish loading.".into());
     }
+    if page.tab != super::AnalysisTab::Evaluate
+        || session.and_then(|session| session.selected_run_id) != run_id
+    {
+        return Err(
+            "The analysis selection changed. Use the controls for the current recording and run."
+                .into(),
+        );
+    }
     if let Some(id) = run_id {
         let entry = session
             .and_then(|session| session.runs.get(&id))
             .filter(|entry| entry.available)
             .ok_or("Refresh this recording's history and select an available run.")?;
-        if entry.assessment_draft.saving {
+        entry
+            .snapshot
+            .inputs
+            .check_execution_version()
+            .map_err(|e| e.to_string())?;
+        if entry.saving_review {
             return Err("Wait for this run's review decision to finish saving.".into());
         }
     }
@@ -303,59 +320,3 @@ fn release_activity(
 #[cfg(test)]
 #[path = "tests/execution.rs"]
 mod tests;
-
-/// Reserve and execute the same one-per-criterion closer look used by automatic analysis.
-pub fn recheck(
-    mut context: AnalysisContext,
-    operator: Signal<OperatorState>,
-    settings: ResolvedSettings,
-    gate: InferenceGate,
-    session_id: Uuid,
-    run_id: Uuid,
-    criterion_id: Uuid,
-    frame_id: Option<String>,
-) {
-    let directory = match selected_directory(context, operator, session_id, Some(run_id)) {
-        Ok(directory) => directory,
-        Err(error) => {
-            show_error(context, session_id, error);
-            return;
-        }
-    };
-    let lease = match gate.acquire("independent closer look") {
-        Ok(lease) => lease,
-        Err(error) => {
-            show_error(context, session_id, error);
-            return;
-        }
-    };
-    let activity = RunActivity::begin(context, operator, session_id, Some(run_id));
-    dioxus::dioxus_core::spawn_forever(async move {
-        let _lease = lease;
-        let result = async {
-            let snapshot = backend::analysis::request_recheck(
-                directory.clone(),
-                run_id,
-                criterion_id,
-                frame_id,
-            )
-            .await
-            .map_err(|error| error.to_string())?;
-            context.state.write().apply_snapshot(snapshot);
-            execute(
-                context,
-                ExecuteRun {
-                    session_directory: directory,
-                    run_id,
-                    providers: settings.settings.workflow.providers,
-                },
-            )
-            .await
-        }
-        .await;
-        if let Err(error) = result {
-            show_error(context, session_id, error);
-        }
-        drop(activity);
-    });
-}
