@@ -254,9 +254,11 @@ fn command(executable: &Path, preset: ModelPreset, files: &ModelFiles) -> Comman
             "--log-colors",
             "off",
         ]);
-    if preset == ModelPreset::FastPreview {
+    match preset {
+        // Leave room for the structured answer within the 12,000-token response limit.
+        ModelPreset::Standard => command.args(["--reasoning-budget", "4096"]),
         // Qwen's non-thinking settings limit repetitive output on short visual tasks.
-        command.args([
+        ModelPreset::FastPreview => command.args([
             "--reasoning",
             "off",
             "--temp",
@@ -269,8 +271,8 @@ fn command(executable: &Path, preset: ModelPreset, files: &ModelFiles) -> Comman
             "0",
             "--presence-penalty",
             "1.5",
-        ]);
-    }
+        ]),
+    };
     command
 }
 

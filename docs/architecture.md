@@ -70,6 +70,8 @@ A saved preset applies to subsequent checklist checks and new recordings' analys
 
 Fast preview uses Qwen's recommended non-thinking sampling parameters. In a native test, the server's generic sampling defaults let a single scan hit the 12,000-token output limit on a 30-second recording. [Qwen3.5-4B model card](https://huggingface.co/Qwen/Qwen3.5-4B#best-practices)
 
+Standard allows up to 4,096 thinking tokens per request within its 12,000-token total, leaving room for the structured response. With unrestricted thinking, consolidation of three checkpoints exceeded the 15-minute request timeout on an M4 Pro.
+
 Settings text inputs retain native typing while input events update the root-owned draft. The selected camera editor is keyed by stable camera ID, so switching cameras replaces its native fields with that camera's own values. Saves preserve later edits, and returning from another route restores the current draft.
 
 `dataRoot: null` selects the platform default. Save validates recording fields and atomically publishes owner-only settings while navigation remains available. Changes to cameras, storage, logging and recording activate after restart. Changing the data root leaves existing recordings in their original location.
