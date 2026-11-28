@@ -81,3 +81,11 @@ just css
 ```
 
 The normal checks are free and use local fixtures and a mock provider. Real-provider checks are paid, separately gated test processes documented in [`docs/validation.md`](docs/validation.md).
+
+### Desktop release with local inference
+
+Run `just bundle` on the target architecture. Apple Silicon uses the Nix shell. Intel Macs and Linux use the native Rust toolchain, Dioxus CLI 0.7.9, Tailwind CLI 4 and Python 3.12 or later. Build Linux releases on the target distribution with `patchelf` available. The recipe checks for unavailable libraries and dependencies on the build machine's Nix store.
+
+Extract the complete `target/Leo-<platform>-<architecture>.tar.gz` on the destination machine. The macOS bundle is ad-hoc signed. On Linux, the GUI uses WebKitGTK 4.1. The pinned Linux server needs glibc, libstdc++, OpenSSL 3 and OpenMP. GPU offload additionally needs a Vulkan loader and working graphics driver. Upstream built the x86-64 binaries on Ubuntu 22.04 and ARM64 on Ubuntu 24.04.
+
+`just app` stages the same runtime for development. For a plain debug Cargo build, run `just runtime` once. The packaging recipe verifies the SHA-256 of the upstream archive. Apple Silicon and Intel Macs use the macOS build. Linux x86-64 and ARM64 use the Vulkan build with CPU backends. The app installs the selected model weights separately on first use. Quitting Leo stops its local server. If Leo is force-killed, the OS can leave its `llama-server` process running. [Upstream binaries for llama.cpp v1.1.0](https://github.com/ggml-org/llama.cpp/releases/tag/b12774)

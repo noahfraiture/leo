@@ -10,7 +10,7 @@
   outputs =
     { nixpkgs, ... }@inputs:
     let
-      systems = [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ];
+      systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
       forEachSystem = nixpkgs.lib.genAttrs systems;
     in
     {
@@ -29,23 +29,39 @@
               })
             ];
           };
+          linuxRuntime = pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+            # The NixOS development shell can launch the upstream ELF directly.
+            NIX_LD = pkgs.stdenv.cc.bintools.dynamicLinker;
+            NIX_LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [
+              pkgs.stdenv.cc.cc.lib
+              pkgs.openssl
+              pkgs.vulkan-loader
+            ];
+          };
         in
         {
-          default = pkgs.mkShell {
+          default = pkgs.mkShell (linuxRuntime // {
             packages = with pkgs; [
               (if stdenv.isDarwin then vlc-bin else vlc)
               just
               mediamtx
               ffmpeg
+              python3
               tailwindcss_4
               dioxus-cli
               bacon
               cargo-llvm-cov
               rustToolchain
+            ] ++ lib.optionals stdenv.isLinux [
+              pkg-config
+              gtk3
+              webkitgtk_4_1
+              xdotool
+              patchelf
             ];
 
             DIRENV = "Leo";
-          };
+          });
         });
     };
 }

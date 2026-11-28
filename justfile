@@ -14,8 +14,8 @@ camera-2:
 vlc:
     nix develop --command vlc rtsp://127.0.0.1:8554/axis-media/media.amp
 
-# First run opens Settings; later runs use saved platform settings after restart.
-app: css
+# First run opens Settings. Development uses the packaged inference runtime.
+app: css runtime
     nix develop --command dx serve -p app --desktop
 
 css:
@@ -54,3 +54,21 @@ test-paid:
     nix develop --command cargo test -p app --features paid-openai-evaluations openai_evaluations::natural_fixture_exercises_application_checkpoint_flow -- --ignored --exact --nocapture
     nix develop --command cargo test -p app --features paid-openai-evaluations openai_evaluations::controlled_visual_cases -- --ignored --exact --nocapture
     nix develop --command cargo test -p camera --features desktop-e2e --test desktop_e2e desktop_operator_flow_records_two_cameras_and_analyzes -- --ignored --exact --nocapture --test-threads=1
+
+# Stage the published native server for local development. Model weights install in Leo.
+runtime:
+    nix develop --command python3 scripts/package-runtime.py
+
+# Package the native server and desktop assets together in target/Leo-<platform>-<arch>.tar.gz.
+bundle:
+    #!/bin/sh
+    if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ]; then
+      exec nix develop --command just bundle-native
+    fi
+    exec just bundle-native
+
+# Also builds on Intel Macs, which have no development shell in the pinned Nixpkgs.
+bundle-native:
+    tailwindcss -i app/tailwind.css -o app/assets/tailwind.css
+    dx build -p app --desktop --release
+    python3 scripts/package-runtime.py --bundle
