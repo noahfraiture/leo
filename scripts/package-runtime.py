@@ -90,8 +90,19 @@ def stage_runtime():
 
 
 def sign_macos_bundle(destination):
-    with (destination / "Contents" / "Info.plist").open("rb") as file:
-        executable = destination / "Contents" / "MacOS" / plistlib.load(file)["CFBundleExecutable"]
+    contents = destination / "Contents"
+    plist = contents / "Info.plist"
+    with plist.open("rb") as file:
+        metadata = plistlib.load(file)
+    executable = contents / "MacOS" / metadata["CFBundleExecutable"]
+    # Dioxus's default minimum predates the deployment targets of the native executables.
+    minimums = [metadata.get("LSMinimumSystemVersion", "0")]
+    for binary in (executable, contents / "Resources" / "leo-runtime" / "llama-server"):
+        build = subprocess.check_output(["vtool", "-show-build", binary], text=True)
+        minimums.extend(line.split()[1] for line in build.splitlines() if line.strip().startswith("minos "))
+    metadata["LSMinimumSystemVersion"] = max(minimums, key=lambda v: tuple(map(int, v.split("."))))
+    with plist.open("wb") as file:
+        plistlib.dump(metadata, file)
     # The Nix Apple SDK links its copy of the system's iconv ABI by an absolute path.
     for line in subprocess.check_output(["otool", "-L", executable], text=True).splitlines()[1:]:
         dependency = line.strip().split(" (", 1)[0]
