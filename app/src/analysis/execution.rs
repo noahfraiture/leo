@@ -32,11 +32,11 @@ pub fn start(
             .cloned()
             .ok_or("Select a published exercise before starting an analysis.")?;
         let workflow = &settings.settings.workflow;
-        let model_id = page
-            .model_profile_id
-            .as_deref()
-            .or_else(|| workflow.models.first().map(|model| model.id.as_str()))
-            .ok_or("Select a model for the analysis.")?;
+        let model_id = &workflow
+            .models
+            .first()
+            .ok_or("Configure an analysis model in Settings.")?
+            .id;
         let model = workflow
             .resolve_model(model_id)
             .map_err(|error| error.to_string())?;

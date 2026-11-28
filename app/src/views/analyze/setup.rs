@@ -9,7 +9,7 @@ use crate::{
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-/// New runs freeze the selected saved exercise and selected model, preserving previous results.
+/// New runs freeze the published exercise and configured model, preserving previous results.
 #[component]
 pub fn RunSetup(session_id: Uuid) -> Element {
     let context = use_context::<AnalysisContext>();
@@ -30,16 +30,13 @@ pub fn RunSetup(session_id: Uuid) -> Element {
         .read()
         .as_ref()
         .map(|activity| activity.label.clone());
-    let selected_model = state.read().model_profile_id.clone().or_else(|| {
-        settings
-            .settings
-            .workflow
-            .models
-            .first()
-            .map(|model| model.id.clone())
-    });
+    let selected_model = settings
+        .settings
+        .workflow
+        .models
+        .first()
+        .map(|model| &model.id);
     let resolved = selected_model
-        .as_ref()
         .ok_or_else(|| "Add an analysis model in Settings and restart Leo.".to_string())
         .and_then(|id| {
             settings
@@ -58,13 +55,6 @@ pub fn RunSetup(session_id: Uuid) -> Element {
         .map(|r| (r.exercise_id, r.name.clone()))
         .collect::<Vec<_>>();
     exercise_choices.sort_by(|a, b| a.1.cmp(&b.1));
-    let model_choices = settings
-        .settings
-        .workflow
-        .models
-        .iter()
-        .map(|model| (model.id.clone(), model.name.clone()))
-        .collect::<Vec<_>>();
     let disabled =
         history_loading || recording || active.is_some() || revision.is_none() || resolved.is_err();
     let summary = revision.map(|exercise| {
@@ -83,7 +73,7 @@ pub fn RunSetup(session_id: Uuid) -> Element {
             class: "panel w-full max-w-3xl p-5",
             aria_label: "Start an analysis run",
             h2 { "Start an analysis" }
-            div { class: "mt-3 grid gap-3 md:grid-cols-2",
+            div { class: "mt-3 grid gap-3",
                 label { class: "form-control",
                     span { class: "label-text mb-1", "Published exercise" }
                     select {
@@ -106,26 +96,7 @@ pub fn RunSetup(session_id: Uuid) -> Element {
                         }
                     }
                 }
-                label { class: "form-control",
-                    span { class: "label-text mb-1", "Analysis model" }
-                    select {
-                        id: "analysis-model",
-                        class: "select select-bordered w-full",
-                        value: selected_model.clone().unwrap_or_default(),
-                        onchange: move |event| state.write().model_profile_id = Some(event.value()),
-                        if model_choices.is_empty() {
-                            option { value: "", "Configure a model in Settings" }
-                        }
-                        for (id, name) in model_choices {
-                            option {
-                                key: "{id}",
-                                value: "{id}",
-                                selected: selected_model.as_ref() == Some(&id),
-                                "{name}"
-                            }
-                        }
-                    }
-                }
+
             }
             if let Some((version, checkpoints, clips, photos)) = summary {
                 p { class: "my-3 text-sm opacity-70",

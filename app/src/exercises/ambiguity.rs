@@ -11,7 +11,7 @@ use uuid::Uuid;
 #[component]
 pub fn AmbiguityCheck(exercise_id: Uuid) -> Element {
     let context = use_context::<ExerciseContext>();
-    let mut state = context.state;
+    let state = context.state;
     let workflow = use_context::<ResolvedSettings>().settings.workflow;
     let gate = use_context::<InferenceGate>();
     let occupied = gate.active.read().as_ref().map(|task| task.label.clone());
@@ -24,12 +24,7 @@ pub fn AmbiguityCheck(exercise_id: Uuid) -> Element {
             .criteria
             .iter()
             .all(|c| !c.text.trim().is_empty());
-    let selected = workflow
-        .models
-        .iter()
-        .find(|model| Some(&model.id) == page.clarification_model_id.as_ref())
-        .or_else(|| workflow.models.first())
-        .map(|model| model.id.clone());
+    let selected = workflow.models.first().map(|model| model.id.clone());
     let model = selected
         .as_deref()
         .ok_or_else(|| "Add a checklist review model in Settings to use this option.".to_owned())
@@ -55,25 +50,6 @@ pub fn AmbiguityCheck(exercise_id: Uuid) -> Element {
                     "Checking…"
                 } else {
                     "Check for ambiguity"
-                }
-            }
-            if workflow.models.len() > 1 {
-                label { class: "flex items-center gap-2 text-sm",
-                    "Review model"
-                    select {
-                        id: "exercise-clarification-model",
-                        class: "select select-bordered select-sm",
-                        disabled: editor.checking,
-                        onchange: move |event| state.write().clarification_model_id = Some(event.value()),
-                        for model in &workflow.models {
-                            option {
-                                key: "{model.id}",
-                                value: model.id.clone(),
-                                selected: Some(&model.id) == selected.as_ref(),
-                                "{model.name}"
-                            }
-                        }
-                    }
                 }
             }
             if let Some(s) = &editor.checked {

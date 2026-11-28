@@ -194,7 +194,6 @@ pub struct AnalysisPageState {
     pub sessions: BTreeMap<Uuid, SessionAnalyses>,
     pub active: Option<ActiveRun>,
     pub exercise_id: Option<Uuid>,
-    pub model_profile_id: Option<String>,
 }
 impl AnalysisPageState {
     /// Route UI input only to the available run for which the control was rendered.

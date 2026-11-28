@@ -172,7 +172,6 @@ pub struct ExercisePageState {
     pub loading: bool,
     pub creating: bool,
     pub error: Option<String>,
-    pub clarification_model_id: Option<String>,
 }
 
 impl ExercisePageState {
