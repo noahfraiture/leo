@@ -5,7 +5,7 @@ use super::{
     camera::CameraSettingsSection,
     models::ModelSettingsSection,
     recording::RecordingSettingsSection,
-    state::{SettingsContext, SettingsPageState, camera_has_error},
+    state::{SettingsContext, SettingsField, SettingsPageState, camera_has_error},
     storage::StorageSettingsSection,
 };
 use crate::settings::Settings as ApplicationSettings;
@@ -17,25 +17,12 @@ const SAVE_ERROR: &str =
 #[component]
 pub fn Settings() -> Element {
     let SettingsContext { mut state, store } = use_context::<SettingsContext>();
-    let save_store = store.clone();
+    let saving = state.read().saving;
 
     rsx! {
-        article {
-            class: "min-w-0 p-2 sm:p-4",
-            aria_labelledby: "application-settings-title",
-            header { class: "mb-5",
-                h1 {
-                    id: "application-settings-title",
-                    class: "text-2xl font-semibold",
-                    "Application settings"
-                }
-                p { class: "mt-1 text-sm", "Configure Leo, save, then restart to apply every change." }
-            }
-
-            SettingsNotices {}
-
+        article { aria_labelledby: "application-settings-title",
             form {
-                class: "flex flex-col gap-6",
+                class: "grid min-w-0 gap-4",
                 novalidate: true,
                 onsubmit: move |event| {
                     event.prevent_default();
@@ -46,7 +33,7 @@ pub fn Settings() -> Element {
                         };
                         (settings, page.draft.clone())
                     };
-                    let store = save_store.clone();
+                    let store = store.clone();
                     dioxus::dioxus_core::spawn_forever(async move {
                         let result = tokio::task::spawn_blocking(move || store.save(&settings)).await;
                         let mut page = state.write();
@@ -59,28 +46,29 @@ pub fn Settings() -> Element {
                         }
                     });
                 },
-
+                header { class: "flex flex-wrap items-end justify-between gap-3",
+                    div { class: "grid gap-1",
+                        h1 { id: "application-settings-title", "Application settings" }
+                        p { class: "text-sm opacity-70", "Save your changes, then restart Leo to apply them." }
+                    }
+                    button { class: "btn btn-primary", r#type: "submit", disabled: saving,
+                        if saving { "Saving settings..." } else { "Save settings" }
+                    }
+                }
+                SettingsNotices {}
                 fieldset {
-                    class: "flex min-w-0 flex-col gap-6",
-                    disabled: state.read().saving,
-                    div { class: "grid grid-cols-1 gap-6 xl:grid-cols-2",
+                    class: "grid min-w-0 gap-4", disabled: saving,
+                    div { class: "grid items-start gap-4 min-[851px]:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]",
                         CameraSettingsSection {}
-                        div { class: "flex min-w-0 flex-col gap-6",
+                        div { class: "grid min-w-0 gap-4",
                             StorageSettingsSection {}
-                            RecordingSettingsSection {}
-                            ModelSettingsSection {}
+                            div { class: "grid gap-4 sm:grid-cols-2",
+                                RecordingSettingsSection {}
+                                ApplicationSettingsSection {}
+                            }
                         }
                     }
-                    ApplicationSettingsSection {}
-
-                    div { class: "flex flex-col items-start gap-2 sm:flex-row sm:items-center",
-                        button {
-                            class: "btn btn-primary",
-                            r#type: "submit",
-                            disabled: state.read().saving,
-                            if state.read().saving { "Saving settings..." } else { "Save settings" }
-                        }
-                    }
+                    ModelSettingsSection {}
                 }
             }
         }
@@ -103,26 +91,22 @@ fn SettingsNotices() -> Element {
             }
         });
     rsx! {
-        if let Some(error) = model_settings_error {
-            div { class: "alert alert-warning mb-4", role: "alert", "{error}" }
-        }
-        if let Some(error) = startup_error {
-            div { class: "alert alert-warning mb-4", role: "alert", "{error}" }
+        for error in [model_settings_error, startup_error].into_iter().flatten() {
+            div { class: "alert alert-warning", role: "alert", "{error}" }
         }
         if let Some(error) = &page.save_error {
-            div { class: "alert alert-error mb-4", role: "alert", "{error}" }
-        }
-        if !page.saving && page.has_unsaved_changes() {
-            div { class: "alert alert-warning mb-4", role: "status", aria_live: "polite",
+            div { class: "alert alert-error", role: "alert", "{error}" }
+        } else if !page.saving && page.has_unsaved_changes() {
+            div { class: "alert alert-warning", role: "status", aria_live: "polite",
                 if page.restart_required {
-                    "Unsaved changes. Restarting applies the previously saved settings; save again to keep your latest edits."
+                    "Unsaved changes. Save again to apply your latest edits after restart."
                 } else {
                     "Unsaved changes. Save settings to keep your latest edits."
                 }
             }
         } else if !page.saving && page.restart_required {
             div {
-                class: "alert alert-success mb-4",
+                class: "alert alert-success",
                 role: "status",
                 aria_live: "polite",
                 "Settings saved. Restart Leo to apply them."
@@ -151,8 +135,27 @@ fn begin_save(page: &mut SettingsPageState) -> Option<ApplicationSettings> {
             {
                 page.selected_camera_id = Some(camera.id);
             }
+            let mut groups: Vec<_> = errors
+                .keys()
+                .map(|field| match field {
+                    SettingsField::CameraName(_) | SettingsField::CameraRtspUrl(_) => "Cameras",
+                    SettingsField::DataRoot => "Storage",
+                    SettingsField::RecorderTimeout => "Recording",
+                    SettingsField::WorkflowNumber {
+                        model_id: Some(_), ..
+                    } => "Analysis models → Models",
+                    SettingsField::WorkflowNumber { model_id: None, .. } => {
+                        "Analysis models → Resources and evidence"
+                    }
+                })
+                .collect();
+            groups.sort_unstable();
+            groups.dedup();
+            page.save_error = Some(format!(
+                "Settings could not be saved. Check {}.",
+                groups.join(", ")
+            ));
             page.field_errors = errors;
-            page.save_error = None;
             None
         }
     }

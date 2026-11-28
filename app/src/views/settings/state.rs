@@ -110,6 +110,13 @@ impl SettingsPageState {
         Some(id)
     }
 
+    /// Apply an edit by stable ID so a delayed input cannot change a replacement camera.
+    pub fn edit_camera(&mut self, id: u32, edit: impl FnOnce(&mut CameraDraft)) {
+        if let Some(camera) = self.draft.cameras.iter_mut().find(|camera| camera.id == id) {
+            edit(camera);
+        }
+    }
+
     /// Removes only the selected camera and selects its nearest remaining neighbor.
     pub fn remove_selected_camera(&mut self) {
         let Some(selected_id) = self.selected_camera_id else {
