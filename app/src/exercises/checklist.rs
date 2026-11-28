@@ -1,225 +1,113 @@
+//! Checkpoint selection and authoring on the exercise preparation screen.
 use backend::exercise::Criterion;
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::state::ExerciseContext;
+use super::{clips::CheckpointClips, preparation::CheckpointQuestions, state::ExerciseContext};
 
-/// Literal operator checklist editing. Reordering keeps identity; deletion clears links explicitly.
+/// Compact list with a single editor for the selected checkpoint.
 #[component]
-pub fn ChecklistEditor(exercise_id: Uuid) -> Element {
-    let ExerciseContext { mut state, .. } = use_context::<ExerciseContext>();
-    let Some((criteria, edit_id, pasted, pasted_edit_id, pending_delete, linked_count)) =
-        state.read().configurations.get(&exercise_id).map(|editor| {
-            let linked_count = editor
-                .draft
-                .references
-                .iter()
-                .filter(|reference| {
-                    editor
-                        .pending_delete
-                        .is_some_and(|id| reference.criterion_ids.contains(&id))
-                })
-                .count();
-            (
-                editor.draft.checklist.criteria.clone(),
-                editor.checklist_edit_id,
-                editor.pasted_text.clone(),
-                editor.pasted_edit_id,
-                editor.pending_delete,
-                linked_count,
-            )
-        })
-    else {
-        return rsx! {};
-    };
-    let count = criteria.len();
+pub fn CheckpointEditor(exercise_id: Uuid) -> Element {
+    let mut state = use_context::<ExerciseContext>().state;
+    let page = state.read();
+    let editor = &page.configurations[&exercise_id];
+    let criteria = &editor.draft.checklist.criteria;
+    let selected = editor.selected_checkpoint;
     rsx! {
-        section {
-            class: "rounded-box border border-base-300 p-4",
-            aria_label: "Checklist editor",
-            h3 { class: "text-lg font-semibold", "1. Checklist" }
-            p { class: "mt-1 text-sm opacity-70",
-                "This is the only checklist used for analysis. Keep each step's wording under your control."
-            }
-            div { class: "mt-4 flex flex-col gap-3",
-                for (position, criterion) in criteria.into_iter().enumerate() {
-                    CriterionRow {
-                        key: "{criterion.id}-{edit_id}",
-                        exercise_id,
-                        edit_id,
-                        criterion,
-                        position,
-                        count,
-                    }
+        section { class: "min-w-0 rounded-xl border border-base-300 bg-base-100 p-4 sm:p-5", aria_label: "Checkpoints",
+            div { class: "flex items-center justify-between gap-2",
+                h2 { class: "font-serif text-2xl leading-tight tracking-tight", "Checkpoints" }
+                button { id: "checkpoint-add", class: "btn btn-outline btn-sm",
+                    onclick: move |_| state.write().configurations.get_mut(&exercise_id).unwrap().add_checkpoint(),
+                    "Add checkpoint"
                 }
             }
-            for criterion_id in pending_delete {
-                div { key: "{criterion_id}", class: "alert alert-warning mt-3", role: "alert",
-                    span { "Delete this step and remove its links from {linked_count} reference images?" }
-                    button {
-                        class: "btn btn-sm",
-                        onclick: move |_| {
-                            let mut page = state.write();
-                            if page.configurations.get(&exercise_id).is_some_and(|editor| editor.pending_delete == Some(criterion_id)) {
-                                page.delete_criterion(exercise_id, criterion_id);
-                            }
-                        },
-                        "Delete step and links"
-                    }
-                    button {
-                        class: "btn btn-ghost btn-sm",
-                        onclick: move |_| {
-                            if let Some(editor) = state.write().configurations.get_mut(&exercise_id)
-                                && editor.pending_delete == Some(criterion_id)
-                            {
-                                editor.pending_delete = None;
-                            }
-                        },
-                        "Cancel"
-                    }
+            if criteria.is_empty() {
+                p { class: "my-3 text-sm opacity-70", "Add the first observable requirement for this exercise." }
+            }
+            ol { class: "my-3 flex flex-col gap-1",
+                for (position, item) in criteria.iter().enumerate() {
+                    CheckpointRow { key: "{item.id}", exercise_id, position, criterion: item.clone(), selected: selected == Some(item.id),
+                        has_questions: editor.draft.preparation.questions.iter().any(|q| q.criterion_id == item.id) }
                 }
             }
-            // A keyed fragment replaces the dirty native field only after Add consumes its text.
-            for pasted_edit_id in [pasted_edit_id] {
-                label { key: "{pasted_edit_id}", class: "form-control mt-4",
-                    span { class: "label-text mb-1", "Paste steps to add, one per line" }
-                    textarea {
-                        id: "exercise-pasted-checklist",
-                        class: "textarea textarea-bordered w-full",
-                        rows: 4,
-                        initial_value: pasted.clone(),
-                        placeholder: "Paste the checklist here, or add a blank step below.",
-                        oninput: move |event| {
-                            if let Some(editor) = state.write().configurations.get_mut(&exercise_id) {
-                                editor.set_pasted_text(pasted_edit_id, event.value());
-                            }
-                        },
-                    }
-                }
-            }
-            div { class: "mt-2 flex gap-2",
-                for pasted_edit_id in [pasted_edit_id] {
-                  button { key: "{pasted_edit_id}",
-                    id: "exercise-add-pasted",
-                    class: "btn btn-outline btn-sm",
-                    disabled: pasted.trim().is_empty(),
-                    onclick: move |_| {
-                        if let Some(editor) = state.write().configurations.get_mut(&exercise_id) {
-                            editor.add_pasted_steps(pasted_edit_id);
-                        }
-                    },
-                    "Add pasted steps"
-                  }
-                }
-                button {
-                    class: "btn btn-ghost btn-sm",
-                    onclick: move |_| {
-                        state
-                            .write()
-                            .edit(
-                                exercise_id,
-                                |draft| {
-                                    draft
-                                        .checklist
-                                        .criteria
-                                        .push(Criterion {
-                                            id: Uuid::new_v4(),
-                                            text: String::new(),
-                                        });
-                                },
-                            )
-                    },
-                    "Add blank step"
-                }
+            for (position, item) in criteria.iter().enumerate().filter(|(_, item)| Some(item.id) == selected) {
+                CheckpointFields { key: "{item.id}", exercise_id, criterion: item.clone(), position, count: criteria.len() }
             }
         }
     }
 }
 
 #[component]
-fn CriterionRow(
+fn CheckpointRow(
     exercise_id: Uuid,
-    edit_id: Uuid,
+    position: usize,
+    criterion: Criterion,
+    selected: bool,
+    has_questions: bool,
+) -> Element {
+    let mut state = use_context::<ExerciseContext>().state;
+    let id = criterion.id;
+    let title = match criterion.display_title() {
+        "" => "New checkpoint",
+        title => title,
+    };
+    rsx! {
+        li {
+            button { r#type: "button", class: "flex w-full items-center gap-3 rounded-md border px-3 py-2.5 text-left hover:bg-base-200",
+                class: if selected { "border-primary/70 bg-base-200 ring-1 ring-primary/70" } else { "border-transparent border-b-base-300" },
+                "data-checkpoint": "{id}", aria_pressed: selected,
+                onclick: move |_| { state.write().configurations.get_mut(&exercise_id).unwrap().selected_checkpoint = Some(id); },
+                span { class: "font-mono text-xs opacity-65", "{position+1:02}" }
+                span { class: "min-w-0 flex-1 break-words",
+                    b { "{title}" }
+                    if criterion.text.is_empty() { small { class: "block opacity-70", "Add an observable requirement" } }
+                    else if !criterion.title.is_empty() { small { class: "block opacity-70", "{criterion.text}" } }
+                }
+                if has_questions { span { class: "badge badge-outline badge-sm", "Clarification" } }
+            }
+        }
+    }
+}
+
+#[component]
+fn CheckpointFields(
+    exercise_id: Uuid,
     criterion: Criterion,
     position: usize,
     count: usize,
 ) -> Element {
-    let ExerciseContext { mut state, .. } = use_context::<ExerciseContext>();
-    let criterion_id = criterion.id;
+    let mut state = use_context::<ExerciseContext>().state;
+    let mut confirming = use_signal(|| false);
+    let id = criterion.id;
     rsx! {
-        div {
-            class: "flex items-start gap-2",
-            "data-criterion-id": "{criterion_id}",
-            span { class: "pt-3 text-sm font-semibold", "{position + 1}." }
-            textarea {
-                class: "textarea textarea-bordered min-w-0 flex-1",
-                aria_label: "Step {position + 1}",
-                rows: 2,
-                initial_value: criterion.text,
-                oninput: move |event| {
-                    if let Some(editor) = state.write().configurations.get_mut(&exercise_id) {
-                        editor.set_criterion_text(criterion_id, edit_id, event.value());
-                    }
-                },
+        div { class: "grid gap-3 border-t border-base-300 pt-3",
+            label { class: "grid gap-1", span { class: "text-sm font-semibold", "Checkpoint name (optional)" }
+                input { id: "checkpoint-name", class: "input input-bordered w-full", initial_value: criterion.title.clone(),
+                    placeholder: "e.g. Close the cover",
+                    oninput: move |event| state.write().edit_checkpoint(exercise_id, id, |c| c.title = event.value()) }
             }
-            div { class: "flex flex-col gap-1",
-                button {
-                    class: "btn btn-ghost btn-xs",
-                    disabled: position == 0,
-                    aria_label: "Move step {position + 1} up",
-                    onclick: move |_| {
-                        state
-                            .write()
-                            .edit(
-                                exercise_id,
-                                |draft| {
-                                    if let Some(index) = draft
-                                        .checklist
-                                        .criteria
-                                        .iter()
-                                        .position(|item| item.id == criterion_id)
-                                        .filter(|index| *index > 0)
-                                    {
-                                        draft.checklist.criteria.swap(index, index - 1);
-                                    }
-                                },
-                            )
-                    },
-                    "Up"
+            label { class: "grid gap-1", span { class: "text-sm font-semibold", "What counts as met?" }
+                textarea { id: "checkpoint-rule", class: "textarea textarea-bordered w-full", rows: 2,
+                    initial_value: criterion.text.clone(), aria_label: "Requirement for checkpoint {position+1}",
+                    oninput: move |event| state.write().edit_checkpoint(exercise_id, id, |c| c.text = event.value()) }
+            }
+            CheckpointClips { exercise_id, criterion: id }
+            CheckpointQuestions { exercise_id, criterion: criterion.clone() }
+            div { class: "flex flex-wrap items-center gap-2",
+                for (offset, label, disabled) in [(-1, "Move up", position == 0), (1, "Move down", position + 1 == count)] {
+                    button { class: "btn btn-ghost btn-xs", disabled,
+                        onclick: move |_| state.write().configurations.get_mut(&exercise_id).unwrap().move_checkpoint(id, offset),
+                        "{label}"
+                    }
                 }
-                button {
-                    class: "btn btn-ghost btn-xs",
-                    disabled: position + 1 >= count,
-                    aria_label: "Move step {position + 1} down",
-                    onclick: move |_| {
-                        state
-                            .write()
-                            .edit(
-                                exercise_id,
-                                |draft| {
-                                    if let Some(index) = draft
-                                        .checklist
-                                        .criteria
-                                        .iter()
-                                        .position(|item| item.id == criterion_id)
-                                        .filter(|index| *index + 1 < draft.checklist.criteria.len())
-                                    {
-                                        draft.checklist.criteria.swap(index, index + 1);
-                                    }
-                                },
-                            )
-                    },
-                    "Down"
-                }
-                button {
-                    class: "btn btn-ghost btn-xs text-error",
-                    aria_label: "Delete step {position + 1}",
-                    onclick: move |_| {
-                        if let Some(editor) = state.write().configurations.get_mut(&exercise_id) {
-                            editor.pending_delete = Some(criterion_id);
-                        }
-                    },
-                    "Delete"
+                if confirming() {
+                    span { class: "text-sm", "Remove this checkpoint and its clip ranges?" }
+                    button { class: "btn btn-error btn-xs",
+                        onclick: move |_| state.write().configurations.get_mut(&exercise_id).unwrap().delete_checkpoint(id), "Remove checkpoint" }
+                    button { class: "btn btn-ghost btn-xs", onclick: move |_| confirming.set(false), "Cancel" }
+                } else {
+                    button { class: "btn btn-ghost btn-xs text-error", onclick: move |_| confirming.set(true), "Remove checkpoint" }
                 }
             }
         }

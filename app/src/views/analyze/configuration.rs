@@ -16,18 +16,12 @@ pub fn FrozenExercise(exercise: ExerciseRevision) -> Element {
             summary { class: "font-semibold", "Exercise saved with this run" }
             p { class: "mt-3", "Context: {exercise.preparation.scene_context}" }
             p { class: "mt-2", "Order: {policy}" }
-            h4 { class: "mt-3 font-semibold", "Operator clarification answers" }
-            for question in exercise.preparation.questions.iter().filter(|question| exercise.checklist.criteria.iter().any(|item| item.id == question.criterion_id)) {
+            h4 { class: "mt-3 font-semibold", "Instructor answers saved with this exercise" }
+            for question in exercise.preparation.questions.iter().filter(|q| !q.answer.trim().is_empty()) {
                 div { class: "mt-2",
+                    blockquote { class: "text-sm opacity-70", "{question.source_text}" }
                     p { "{question.question}" }
-                    if question.answer.trim().is_empty() { p { class: "text-warning", "Pending; no operator standard supplied" } }
-                    else { p { "{question.answer}" } }
-                }
-            }
-            if let Some(source) = &exercise.preparation.source {
-                details { class: "mt-3",
-                    summary { "Original wording before preparation" }
-                    ol { class: "mt-2 list-decimal pl-5", for criterion in &source.criteria { li { "{criterion.text}" } } }
+                    p { "{question.answer}" }
                 }
             }
         }
