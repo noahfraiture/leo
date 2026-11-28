@@ -1,21 +1,68 @@
-use super::row_status;
+use super::{RecordingSummary, recording_summary};
 use crate::analysis::{AnalysisPageState, test_snapshot};
-use backend::analysis::RunStage;
+use backend::analysis::{InboxRun, ReviewMark, RunStage};
 use uuid::Uuid;
 
 #[test]
 fn sidebar_distinguishes_unloaded_history_paused_work_and_ready_results() {
     let id = Uuid::new_v4();
+    let directory = std::path::Path::new("/recordings/original");
     let mut page = AnalysisPageState::default();
-    assert_eq!(row_status(&page, id), "Select to load runs");
-    let mut run = test_snapshot(id, Uuid::new_v4(), RunStage::Paused);
+    assert_eq!(
+        recording_summary(&page, id, directory, None).status,
+        "Checking…"
+    );
+    let saved = RecordingSummary::from(InboxRun {
+        exercise_name: "Earlier exercise".into(),
+        stage: RunStage::Ready,
+        reviewed: true,
+    });
+    assert_eq!(
+        recording_summary(&page, id, directory, Some(saved.clone())),
+        saved
+    );
+    let run_id = Uuid::new_v4();
+    page.apply_snapshot(test_snapshot(id, run_id, RunStage::Paused));
+    page.sessions.get_mut(&id).unwrap().directory = directory.into();
+    assert_eq!(
+        recording_summary(&page, id, directory, Some(saved.clone())),
+        RecordingSummary {
+            exercise_name: Some("Case exercise".into()),
+            status: "Processing paused"
+        }
+    );
+    let mut run = test_snapshot(id, run_id, RunStage::Ready);
     page.apply_snapshot(run.clone());
-    assert_eq!(row_status(&page, id), "Processing paused");
-    run.checkpoint.stage = RunStage::Ready;
+    assert_eq!(
+        recording_summary(&page, id, directory, None).status,
+        "Ready for review"
+    );
+    let criterion = run.inputs.exercise.checklist.criteria[0].id;
+    run.operator_review.marks.push(ReviewMark {
+        criterion_id: criterion,
+        decision: run.checkpoint_decision(criterion),
+        basis: run.criterion_basis(criterion).unwrap(),
+        created_utc_ms: 2,
+    });
     page.apply_snapshot(run);
-    assert_eq!(row_status(&page, id), "Ready for review");
+    assert_eq!(
+        recording_summary(&page, id, directory, None).status,
+        "Reviewed"
+    );
+    assert_eq!(
+        recording_summary(
+            &page,
+            id,
+            std::path::Path::new("/moved/recording"),
+            Some(saved.clone())
+        ),
+        saved,
+    );
     page.sessions.get_mut(&id).unwrap().error = Some("Could not load".into());
-    assert_eq!(row_status(&page, id), "Needs attention");
+    assert_eq!(
+        recording_summary(&page, id, directory, None).status,
+        "Needs attention"
+    );
 }
 
 #[test]
@@ -61,6 +108,7 @@ fn repair_list_distinguishes_current_capture_from_retained_or_failed_recordings(
             _ => {}
         }
 
+        harness.analysis.tab = crate::analysis::AnalysisTab::Recordings;
         let html = harness.render_at(ready_preview(), "/analyze");
         assert!(html.contains("older-retained-recording"), "{phase}");
         assert_eq!(

@@ -13,7 +13,12 @@ pub fn Layout() -> Element {
 
     rsx! {
         div {
-            class: "flex min-h-screen flex-col gap-2 p-2 lg:h-screen lg:flex-row",
+            class: if matches!(route, Route::Analyze {}) {
+                "analysis-workspace flex h-screen flex-col"
+            } else {
+                "flex min-h-screen flex-col gap-2 p-2 lg:h-screen lg:flex-row"
+            },
+            "data-theme": matches!(route, Route::Analyze {}).then_some("cupcake"),
             Sidebar { route: route.clone() }
             main {
                 id: "body",

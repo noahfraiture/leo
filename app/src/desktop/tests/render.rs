@@ -90,7 +90,7 @@ fn zero_camera_runtime_keeps_analysis_available_without_recording() {
 
     let analyze =
         RenderHarness::with_cameras(Vec::new()).render_at(PreviewState::NoCameras, "/analyze");
-    assert!(analyze.contains("Completed sessions"), "{analyze}");
+    assert!(analyze.contains("analysis-evaluate-tab"), "{analyze}");
 }
 
 #[test]
@@ -154,7 +154,7 @@ fn runtime_failure_keeps_guidance_and_saved_settings_available() {
 
 #[test]
 fn operator_failure_alert_precedes_route_content() {
-    for (path, content) in [("/", "Camera monitor"), ("/analyze", "Analyze exercises")] {
+    for (path, content) in [("/", "Camera monitor"), ("/analyze", "analysis-content")] {
         let mut harness = RenderHarness::new();
         harness.operator_mut().message = Some("The requested action failed".into());
 

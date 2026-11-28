@@ -3,3 +3,53 @@
 @plugin "./assets/styling/daisyui.mjs" {
     themes: cupcake --default, dark --prefersdark;
 }
+
+/* The instructor workspace uses the palette and type of the approved review sheet. */
+.analysis-workspace[data-theme] {
+    color-scheme: light;
+    --color-base-100: #fffef9;
+    --color-base-200: #eef2e9;
+    --color-base-300: #cbd3c7;
+    --color-base-content: #183530;
+    --color-primary: #145744;
+    --color-primary-content: #fffef9;
+    --color-neutral: #243e35;
+    --color-neutral-content: #fffef9;
+    --color-success: #deebdd;
+    --color-success-content: #23573b;
+    --color-warning: #f6ddb0;
+    --color-warning-content: #573d15;
+    --color-error: #f9d9ce;
+    --color-error-content: #712e21;
+    --radius-field: 0.45rem;
+    --radius-box: 0.75rem;
+    --depth: 0;
+    background: #f7f7f0;
+    color: var(--color-base-content);
+}
+.analysis-workspace :is(h1, h2) {
+    font-family: "Iowan Old Style", Georgia, serif;
+    font-weight: 500;
+    letter-spacing: -0.035em;
+    line-height: 1.12;
+}
+.analysis-workspace h1 { font-size: clamp(2.1rem, 4vw, 3.6rem); }
+.analysis-workspace h2 { font-size: 1.55rem; }
+.analysis-workspace .form-control { display: flex; flex-direction: column; gap: 0.25rem; }
+.analysis-workspace .text-success { color: var(--color-success-content); }
+.analysis-workspace .text-warning { color: var(--color-warning-content); }
+.analysis-workspace .text-error { color: var(--color-error-content); }
+.analysis-workspace :focus-visible { outline: 3px solid #a9642e; outline-offset: 2px; }
+.analysis-bar { background: #163f35; color: #fffef9; }
+.analysis-bar :is(a, button) {
+    display: inline-block;
+    padding: 0.45rem 0.65rem;
+    border-radius: 0.4rem;
+    color: #deebe3;
+    cursor: pointer;
+}
+.analysis-bar :is(a, button):hover, .analysis-bar [aria-current="page"] {
+    background: #31594b;
+    color: white;
+}
+.analysis-bar :focus-visible { outline-color: #f6ddb0; }
