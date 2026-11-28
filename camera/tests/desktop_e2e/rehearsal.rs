@@ -49,7 +49,6 @@ fn desktop_profiles_save_and_reload() {
 fn desktop_capture_rehearsal() {
     assert_eq!(env::var("LEO_DESKTOP_E2E_REHEARSAL").as_deref(), Ok("1"));
     assert!(env::var_os("LEO_E2E_OUTPUT_DIR").is_some());
-    assert_preview_ports_available();
     let root = real_openai_root();
     let logs = root.join("process-logs");
     fs::create_dir(&logs).unwrap();

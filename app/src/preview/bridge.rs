@@ -1,6 +1,6 @@
 use std::{
     io::{Read, Seek, Write},
-    net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream, UdpSocket},
+    net::{SocketAddr, TcpListener, TcpStream, UdpSocket},
     process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant},
@@ -9,12 +9,9 @@ use std::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 
-use super::{ConfigFile, Error};
+use super::{ConfigFile, Error, PreviewAddresses};
 
 const MEDIAMTX_VERSION: &str = "v1.18.2";
-const WEBRTC_HTTP_ADDRESS: SocketAddr =
-    SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 8889));
-const WEBRTC_UDP_ADDRESS: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 8189));
 const READINESS_TIMEOUT: Duration = Duration::from_secs(5);
 const VERSION_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_VERSION_BYTES: u64 = 128;
@@ -250,12 +247,19 @@ fn probe(address: SocketAddr, deadline: Instant, authorization: &str) -> bool {
         })
 }
 
-pub(crate) fn start(sources: Vec<CameraSource>) -> Result<(PreviewState, Bridge), Error> {
-    let ports = reserve_ports(WEBRTC_HTTP_ADDRESS, WEBRTC_UDP_ADDRESS)?;
+pub(crate) fn start(
+    sources: Vec<CameraSource>,
+    requested: PreviewAddresses,
+) -> Result<(PreviewState, Bridge), Error> {
+    let ports = reserve_ports(requested.http, requested.udp)?;
+    let addresses = PreviewAddresses {
+        http: ports.0.local_addr().map_err(Error::BoundAddress)?,
+        udp: ports.1.local_addr().map_err(Error::BoundAddress)?,
+    };
     verify_version("mediamtx", VERSION_CHECK_TIMEOUT)?;
     // Loopback alone cannot distinguish Leo from another page opened in a local browser.
     let access_password = uuid::Uuid::new_v4().to_string();
-    let config = ConfigFile::create(&sources, &access_password)?;
+    let config = ConfigFile::create(&sources, &access_password, addresses)?;
     drop(ports);
     let mut child = Command::new("mediamtx")
         .arg(config.path())
@@ -267,7 +271,7 @@ pub(crate) fn start(sources: Vec<CameraSource>) -> Result<(PreviewState, Bridge)
 
     if let Err(error) = wait_until_ready(
         &mut child,
-        WEBRTC_HTTP_ADDRESS,
+        addresses.http,
         READINESS_TIMEOUT,
         &access_password,
     ) {
@@ -276,11 +280,15 @@ pub(crate) fn start(sources: Vec<CameraSource>) -> Result<(PreviewState, Bridge)
         }
         return Err(error);
     }
-    let state = preview_metadata(&sources, &access_password);
+    let state = preview_metadata(&sources, &access_password, addresses.http);
     Ok((state, Bridge::new(child, config)))
 }
 
-pub(crate) fn preview_metadata(sources: &[CameraSource], access_password: &str) -> PreviewState {
+pub(crate) fn preview_metadata(
+    sources: &[CameraSource],
+    access_password: &str,
+    http: SocketAddr,
+) -> PreviewState {
     let feeds = sources
         .iter()
         .enumerate()
@@ -288,13 +296,13 @@ pub(crate) fn preview_metadata(sources: &[CameraSource], access_password: &str) 
             camera_id: source.id,
             name: source.name.clone(),
             video_id: format!("camera-{index}-video"),
-            whep_url: format!("http://127.0.0.1:8889/camera-{index}/whep"),
+            whep_url: format!("http://{http}/camera-{index}/whep"),
             access_password: access_password.to_owned(),
         })
         .collect();
     PreviewState::Ready {
         feeds,
-        script_url: "http://127.0.0.1:8889/reader.js".into(),
+        script_url: format!("http://{http}/reader.js"),
     }
 }
 

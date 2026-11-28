@@ -9,7 +9,9 @@ use std::{
 use super::{
     Bridge, PROBE_INTERVAL, reserve_ports, validate_version, verify_version, wait_until_ready,
 };
-use crate::preview::{CameraSource, ConfigFile, Error, PreviewState, preview_metadata};
+use crate::preview::{
+    CameraSource, ConfigFile, Error, PreviewAddresses, PreviewState, preview_metadata,
+};
 
 const LIVE_CHILD_ENV: &str = "APP_PREVIEW_LIVE_CHILD";
 const LIVE_CHILD_TEST: &str = "preview::bridge::tests::live_child_process";
@@ -36,7 +38,7 @@ fn live_child() -> Child {
 }
 
 fn config() -> ConfigFile {
-    ConfigFile::create(&[], "fixture-preview-password").unwrap()
+    ConfigFile::create(&[], "fixture-preview-password", PreviewAddresses::DESKTOP).unwrap()
 }
 
 #[cfg(unix)]
@@ -306,7 +308,11 @@ fn metadata_does_not_expose_camera_credentials() {
         name: "Workshop".into(),
         rtsp_url: "rtsp://camera-user:camera-pass@127.0.0.1/live".into(),
     };
-    let preview = preview_metadata(&[source], "fixture-preview-password");
+    let preview = preview_metadata(
+        &[source],
+        "fixture-preview-password",
+        PreviewAddresses::DESKTOP.http,
+    );
     let serialized = serde_json::to_string(&preview).unwrap();
 
     assert!(serialized.contains("camera-0-video"));
@@ -337,25 +343,32 @@ fn metadata_preserves_stable_ids_with_index_based_paths() {
         },
     ];
 
-    let PreviewState::Ready { feeds, .. } = preview_metadata(&sources, "fixture-preview-password")
-    else {
+    let PreviewState::Ready { feeds, script_url } = preview_metadata(
+        &sources,
+        "fixture-preview-password",
+        "127.0.0.1:42000".parse().unwrap(),
+    ) else {
         panic!("preview metadata should be ready");
     };
 
     assert_eq!(feeds[0].camera_id, 26);
     assert_eq!(feeds[0].video_id, "camera-0-video");
-    assert_eq!(feeds[0].whep_url, "http://127.0.0.1:8889/camera-0/whep");
+    assert_eq!(feeds[0].whep_url, "http://127.0.0.1:42000/camera-0/whep");
     assert_eq!(feeds[1].camera_id, 41);
     assert_eq!(feeds[1].video_id, "camera-1-video");
-    assert_eq!(feeds[1].whep_url, "http://127.0.0.1:8889/camera-1/whep");
+    assert_eq!(feeds[1].whep_url, "http://127.0.0.1:42000/camera-1/whep");
+    assert_eq!(script_url, "http://127.0.0.1:42000/reader.js");
 }
 
 #[test]
 #[ignore = "requires the local MediaMTX binary"]
 fn preview_authentication_rejects_missing_and_stale_passwords() {
     use base64::{Engine, engine::general_purpose::STANDARD};
-    use std::{fs, io::BufRead, io::BufReader, net::TcpStream};
+    use std::{io::BufRead, io::BufReader, net::TcpStream};
 
+    let http = TcpListener::bind("127.0.0.1:0").unwrap();
+    let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = http.local_addr().unwrap();
     let config = ConfigFile::create(
         &[CameraSource {
             id: 1,
@@ -363,17 +376,12 @@ fn preview_authentication_rejects_missing_and_stale_passwords() {
             rtsp_url: "rtsp://127.0.0.1:1/live".into(),
         }],
         "current-bridge-password",
+        PreviewAddresses {
+            http: address,
+            udp: udp.local_addr().unwrap(),
+        },
     )
     .unwrap();
-    let http = TcpListener::bind("127.0.0.1:0").unwrap();
-    let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
-    let address = http.local_addr().unwrap();
-    // Isolate this network check from any active desktop preview while keeping its auth config.
-    let contents = fs::read_to_string(config.path())
-        .unwrap()
-        .replace("127.0.0.1:8889", &address.to_string())
-        .replace("127.0.0.1:8189", &udp.local_addr().unwrap().to_string());
-    fs::write(config.path(), contents).unwrap();
     drop((http, udp));
     let child = Command::new("mediamtx")
         .arg(config.path())

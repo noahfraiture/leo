@@ -1,8 +1,7 @@
 #![cfg(all(unix, target_os = "macos"))]
 
 use std::{
-    env, ffi::OsStr, fs, net::TcpListener, os::unix::fs::PermissionsExt, path::Path,
-    process::Command, time::Duration,
+    env, ffi::OsStr, fs, os::unix::fs::PermissionsExt, path::Path, process::Command, time::Duration,
 };
 
 use backend::{
@@ -34,10 +33,10 @@ mod editing;
 mod settings;
 
 use support::{
-    MockOpenAi, ProcessGuard, SHUTDOWN_TIMEOUT, assert_preview_ports_available, fixture,
-    process_group_exists, read_application_log, real_openai_root, redacted_requests,
-    request_contains_camera_frame, required_environment, start_camera, start_desktop_app,
-    wait_for_desktop_result, write_desktop_settings,
+    MockOpenAi, ProcessGuard, SHUTDOWN_TIMEOUT, fixture, process_group_exists,
+    read_application_log, real_openai_root, redacted_requests, request_contains_camera_frame,
+    required_environment, start_camera, start_desktop_app, wait_for_desktop_result,
+    write_desktop_settings,
 };
 
 const COMPLETE_ANALYSIS_SCENARIO: &str = "complete-analysis";
@@ -253,7 +252,6 @@ fn record_and_analyze(
         )
     };
 
-    assert_preview_ports_available();
     let settings_directory = tempfile::tempdir().expect("create desktop E2E settings directory");
     let temporary = mock.map(|_| tempfile::tempdir().expect("create desktop E2E root"));
     let root = temporary
@@ -342,8 +340,6 @@ fn record_and_analyze(
 #[test]
 #[ignore = "requires a macOS GUI session, MediaMTX, FFmpeg, and FFprobe"]
 fn desktop_recording_remains_usable_without_preview() {
-    let _occupied_preview_port =
-        TcpListener::bind(("127.0.0.1", 8889)).expect("occupy preview TCP port 8889");
     let settings_directory = tempfile::tempdir().expect("create desktop E2E settings directory");
     let root = tempfile::tempdir().expect("create desktop E2E root");
     let logs = root.path().join("process-logs");
@@ -450,8 +446,11 @@ fn desktop_recording_remains_usable_without_preview() {
     );
 
     let application_log = read_application_log(&data_root.join("logs"));
-    assert!(application_log.contains("preview unavailable"));
-    assert!(application_log.contains("preview port 127.0.0.1:8889 is unavailable"));
+    assert!(application_log.lines().any(|line| {
+        line.contains("preview unavailable")
+            && line.contains("preview port 127.0.0.1:")
+            && line.contains("is unavailable")
+    }));
     assert!(application_log.contains("recorder runtime stopped"));
     assert!(!application_log.contains("recorder runtime shutdown failed"));
     assert!(!application_log.contains("preview stop failed"));

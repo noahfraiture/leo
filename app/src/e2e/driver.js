@@ -234,7 +234,8 @@ const verifyRunHistory = async (reviewedRun) => {
 
 const completeAnalysis = async () => {
     await waitForLivePreviews();
-    const publicPreview = await fetch("http://127.0.0.1:8889/camera-0/whep", {
+    const reader = document.querySelector('script[src$="/reader.js"]');
+    const publicPreview = await fetch(new URL("camera-0/whep", reader.src), {
         method: "POST",
         credentials: "omit",
         headers: { "Content-Type": "application/sdp" },

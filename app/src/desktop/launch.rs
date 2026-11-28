@@ -4,20 +4,20 @@ use super::{
     bootstrap::{Bootstrap, DesktopRuntime, Startup, prepare},
     shell::App,
 };
-use crate::settings::SettingsStore;
+use crate::{preview::PreviewAddresses, settings::SettingsStore};
 
 /// Launches the production desktop app from the platform settings location.
 pub fn launch() {
-    launch_with_store(SettingsStore::platform());
+    launch_with_store(SettingsStore::platform(), PreviewAddresses::DESKTOP);
 }
 
 /// Launches the desktop shell with an explicit settings store.
-pub fn launch_with_store(store: SettingsStore) {
+pub fn launch_with_store(store: SettingsStore, preview_addresses: PreviewAddresses) {
     let Startup {
         bootstrap,
         settings,
         runtime,
-    } = prepare(store);
+    } = prepare(store, preview_addresses);
     let desktop = desktop_config(runtime);
     let launcher = dioxus::LaunchBuilder::desktop();
     let launcher = match &bootstrap {

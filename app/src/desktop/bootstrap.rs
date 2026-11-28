@@ -7,7 +7,7 @@ use crate::{
     Route,
     logging::{self, LogGuard},
     operator::OperatorState,
-    preview::{Bridge, CameraSource, PreviewState, bridge},
+    preview::{Bridge, CameraSource, PreviewAddresses, PreviewState, bridge},
     settings::{LogLevel, ResolvedSettings, Settings as ApplicationSettings, SettingsStore},
 };
 
@@ -98,7 +98,7 @@ pub struct Startup {
 }
 
 /// Loads settings and prepares every startup-only runtime dependency.
-pub fn prepare(store: SettingsStore) -> Startup {
+pub fn prepare(store: SettingsStore, preview_addresses: PreviewAddresses) -> Startup {
     let mut runtime = DesktopRuntime::new();
     let loaded = match store.load() {
         Ok(loaded) => loaded,
@@ -121,7 +121,7 @@ pub fn prepare(store: SettingsStore) -> Startup {
     };
     let (bootstrap, settings) = match loaded {
         None => missing_settings(store),
-        Some(config) => loaded_settings(store, config, &mut runtime),
+        Some(config) => loaded_settings(store, config, &mut runtime, preview_addresses),
     };
 
     Startup {
@@ -148,17 +148,22 @@ fn loaded_settings(
     store: SettingsStore,
     config: ResolvedSettings,
     runtime: &mut DesktopRuntime,
+    preview_addresses: PreviewAddresses,
 ) -> (Bootstrap, InitialSettings) {
     let settings = InitialSettings {
         store,
         draft: config.settings.clone(),
         initial_route: Route::Monitor {},
     };
-    let bootstrap = prepare_runtime(config, runtime);
+    let bootstrap = prepare_runtime(config, runtime, preview_addresses);
     (bootstrap, settings)
 }
 
-fn prepare_runtime(config: ResolvedSettings, runtime: &mut DesktopRuntime) -> Bootstrap {
+fn prepare_runtime(
+    config: ResolvedSettings,
+    runtime: &mut DesktopRuntime,
+    preview_addresses: PreviewAddresses,
+) -> Bootstrap {
     let log_level = config.settings.log_level;
     let log_guard = match logging::init(&config.logs_root, log_level) {
         Ok(log_guard) => Some(log_guard),
@@ -192,7 +197,7 @@ fn prepare_runtime(config: ResolvedSettings, runtime: &mut DesktopRuntime) -> Bo
             return Bootstrap::Failed { message };
         }
     };
-    let (preview, bridge) = prepare_preview(&config);
+    let (preview, bridge) = prepare_preview(&config, preview_addresses);
     runtime.preview = bridge;
 
     Bootstrap::Ready {
@@ -227,7 +232,10 @@ fn initialize_operator(
     .map_err(|error| format!("Operator state is unavailable: {error}"))
 }
 
-fn prepare_preview(config: &ResolvedSettings) -> (PreviewState, Option<Bridge>) {
+fn prepare_preview(
+    config: &ResolvedSettings,
+    addresses: PreviewAddresses,
+) -> (PreviewState, Option<Bridge>) {
     let sources = config
         .settings
         .cameras
@@ -244,7 +252,7 @@ fn prepare_preview(config: &ResolvedSettings) -> (PreviewState, Option<Bridge>) 
     }
 
     tracing::info!("preview startup requested");
-    match bridge::start(sources) {
+    match bridge::start(sources, addresses) {
         Ok((state, bridge)) => {
             tracing::info!("preview ready");
             (state, Some(bridge))

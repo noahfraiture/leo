@@ -29,6 +29,8 @@ pub(crate) enum Error {
         #[source]
         source: std::io::Error,
     },
+    #[error("failed to read the bound preview address")]
+    BoundAddress(#[source] std::io::Error),
     #[error("mediamtx executable was not found on PATH")]
     MediaMtxNotFound(#[source] std::io::Error),
     #[error("failed to start mediamtx")]

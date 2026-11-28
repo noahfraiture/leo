@@ -1,14 +1,41 @@
-use std::{fmt::Write as _, io::Write as _, path::Path};
+use std::{
+    fmt::Write as _,
+    io::Write as _,
+    net::{Ipv4Addr, SocketAddr, SocketAddrV4},
+    path::Path,
+};
 
 use tempfile::NamedTempFile;
 
 use super::{CameraSource, Error};
 
+/// Loopback listeners for WebRTC signaling and media. A zero port requests an available port.
+#[derive(Clone, Copy)]
+pub struct PreviewAddresses {
+    pub http: SocketAddr,
+    pub udp: SocketAddr,
+}
+
+impl PreviewAddresses {
+    pub const DESKTOP: Self = Self::loopback(8889, 8189);
+
+    pub const fn loopback(http: u16, udp: u16) -> Self {
+        Self {
+            http: SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, http)),
+            udp: SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, udp)),
+        }
+    }
+}
+
 pub(crate) struct ConfigFile(NamedTempFile);
 
 impl ConfigFile {
-    pub(crate) fn create(sources: &[CameraSource], access_password: &str) -> Result<Self, Error> {
-        let contents = render(sources, access_password)?;
+    pub(crate) fn create(
+        sources: &[CameraSource],
+        access_password: &str,
+        addresses: PreviewAddresses,
+    ) -> Result<Self, Error> {
+        let contents = render(sources, access_password, addresses)?;
         let mut file = NamedTempFile::new().map_err(Error::CreateConfig)?;
         file.write_all(contents.as_bytes())
             .and_then(|()| file.flush())
@@ -21,28 +48,34 @@ impl ConfigFile {
     }
 }
 
-fn render(sources: &[CameraSource], access_password: &str) -> Result<String, Error> {
-    let mut contents = concat!(
-        "logDestinations: [stdout]\n",
-        "api: false\n",
-        "metrics: false\n",
-        "pprof: false\n",
-        "playback: false\n",
-        "rtsp: false\n",
-        "rtmp: false\n",
-        "hls: false\n",
-        "webrtc: true\n",
-        "webrtcAddress: 127.0.0.1:8889\n",
-        "webrtcAllowOrigins: ['*']\n",
-        "webrtcLocalUDPAddress: 127.0.0.1:8189\n",
-        "webrtcLocalTCPAddress: ''\n",
-        "webrtcIPsFromInterfaces: false\n",
-        "webrtcAdditionalHosts: [127.0.0.1]\n",
-        "srt: false\n",
-        "authInternalUsers:\n",
-        "  - user: leo-preview\n",
-    )
-    .to_owned();
+fn render(
+    sources: &[CameraSource],
+    access_password: &str,
+    addresses: PreviewAddresses,
+) -> Result<String, Error> {
+    let mut contents = format!(
+        concat!(
+            "logDestinations: [stdout]\n",
+            "api: false\n",
+            "metrics: false\n",
+            "pprof: false\n",
+            "playback: false\n",
+            "rtsp: false\n",
+            "rtmp: false\n",
+            "hls: false\n",
+            "webrtc: true\n",
+            "webrtcAddress: {}\n",
+            "webrtcAllowOrigins: ['*']\n",
+            "webrtcLocalUDPAddress: {}\n",
+            "webrtcLocalTCPAddress: ''\n",
+            "webrtcIPsFromInterfaces: false\n",
+            "webrtcAdditionalHosts: [127.0.0.1]\n",
+            "srt: false\n",
+            "authInternalUsers:\n",
+            "  - user: leo-preview\n",
+        ),
+        addresses.http, addresses.udp
+    );
     writeln!(
         contents,
         "    pass: {}",

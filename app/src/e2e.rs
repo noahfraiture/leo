@@ -1,11 +1,18 @@
 //! Feature-gated launcher and UI driver for the desktop operator-flow E2E.
 
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    net::{Ipv4Addr, TcpListener},
+    path::PathBuf,
+};
 
 use backend::model::ProviderConnection;
 use dioxus::{desktop::DesktopContext, prelude::*};
 
-use crate::settings::{ResolvedSettings, SettingsStore};
+use crate::{
+    preview::PreviewAddresses,
+    settings::{ResolvedSettings, SettingsStore},
+};
 
 /// Launches the desktop against the E2E-owned settings file.
 pub fn launch(settings_path: PathBuf) {
@@ -13,7 +20,20 @@ pub fn launch(settings_path: PathBuf) {
         .parent()
         .expect("E2E settings path should have a parent")
         .join("default-data");
-    crate::desktop::launch_with_store(SettingsStore::new(settings_path, default_data_root));
+    // This scenario deliberately keeps its own HTTP port occupied through desktop startup.
+    let occupied = (std::env::var("LEO_DESKTOP_E2E_SCENARIO").as_deref()
+        == Ok(RECORD_WITHOUT_PREVIEW_SCENARIO))
+    .then(|| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("occupy a fixture preview port"));
+    let http_port = occupied.as_ref().map_or(0, |listener| {
+        listener
+            .local_addr()
+            .expect("read fixture preview port")
+            .port()
+    });
+    crate::desktop::launch_with_store(
+        SettingsStore::new(settings_path, default_data_root),
+        PreviewAddresses::loopback(http_port, 0),
+    );
 }
 
 const COMPLETE_ANALYSIS_SCENARIO: &str = "complete-analysis";

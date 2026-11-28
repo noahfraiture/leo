@@ -4,7 +4,7 @@ use std::{
     env,
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
-    net::{SocketAddr, TcpListener, TcpStream, UdpSocket},
+    net::{SocketAddr, TcpListener, TcpStream},
     os::unix::{
         fs::{OpenOptionsExt, PermissionsExt},
         process::CommandExt,
@@ -349,11 +349,6 @@ pub fn wait_for_file(
         );
         thread::sleep(POLL_INTERVAL);
     }
-}
-
-pub fn assert_preview_ports_available() {
-    TcpListener::bind(("127.0.0.1", 8889)).expect("preview TCP port 8889 is already occupied");
-    UdpSocket::bind(("127.0.0.1", 8189)).expect("preview UDP port 8189 is already occupied");
 }
 
 pub fn read_application_log(logs: &Path) -> String {
