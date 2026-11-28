@@ -126,15 +126,33 @@ pub fn handle_recorder_event_channel_closed(
     cleanup
 }
 
-/// Apply one zoom step to the specified camera during an active recording.
-pub async fn zoom_camera(
-    operator: Signal<OperatorState>,
+/// Send one bounded step to the clicked camera, even if selection changes during I/O.
+pub fn spawn_zoom_camera(
+    mut operator: Signal<OperatorState>,
     camera_id: u32,
     direction: backend::zoom::ZoomDirection,
-) -> Result<(), super::Error> {
-    let config = operator.read().camera_for_zoom(camera_id)?.clone();
-    backend::zoom::step(&config.rtsp_url, config.control_url.as_deref(), direction).await?;
-    Ok(())
+) {
+    let Ok((config, cancelled)) = operator.write().begin_zoom(camera_id) else {
+        return;
+    };
+    dioxus::dioxus_core::spawn_forever(async move {
+        // Prefer cancellation if the old session ended while a camera response was ready.
+        let result = tokio::select! {
+            biased;
+            _ = cancelled => return,
+            result = backend::zoom::step(&config.rtsp_url, config.control_url.as_deref(), direction) => result,
+        };
+        if let SessionRunState::Active { zoom, .. } = &mut operator.write().session {
+            match result {
+                Ok(()) => {
+                    zoom.remove(&camera_id);
+                }
+                Err(error) => {
+                    zoom.insert(camera_id, super::ZoomState::Failed(error));
+                }
+            }
+        }
+    });
 }
 
 /// Saves participation without coupling metadata failure to recorder shutdown.

@@ -21,6 +21,7 @@ fn idle_monitor_offers_recording_and_stable_previews() {
     let html = harness.render(ready_preview());
 
     assert!(html.contains("Session idle"), "{html}");
+    assert!(!html.contains("Camera zoom"), "{html}");
     assert_button_disabled(&html, "Start session", false);
     assert!(!html.contains("Monitoring profile"), "{html}");
     assert!(html.contains(&session_root), "{html}");
@@ -72,6 +73,36 @@ fn active_monitor_keeps_recording_health_and_analysis_controls_separate() {
     assert!(html.contains("Include in analysis"), "{html}");
     assert!(!html.contains("Monitoring profile"), "{html}");
     assert_two_stable_previews(&html);
+}
+
+#[test]
+fn zoom_failures_keep_stop_available_and_only_unsupported_zoom_disables_retry() {
+    use crate::operator::{SessionRunState, ZoomState};
+    use backend::zoom::Error;
+
+    for (error, disabled, feedback) in [
+        (
+            Error::Unsupported,
+            true,
+            "Zoom is unavailable on this camera.",
+        ),
+        (Error::Unavailable, false, "Zoom was not confirmed."),
+    ] {
+        let mut harness = RenderHarness::new();
+        harness.activate();
+        let state = harness.operator_mut();
+        let camera_id = state.selected_camera_id.unwrap();
+        let SessionRunState::Active { zoom, .. } = &mut state.session else {
+            unreachable!()
+        };
+        zoom.insert(camera_id, ZoomState::Failed(error));
+
+        let html = harness.render(ready_preview());
+        assert!(html.contains(feedback), "{html}");
+        assert_button_disabled(&html, "+ Zoom in", disabled);
+        assert_button_disabled(&html, "− Zoom out", disabled);
+        assert_button_disabled(&html, "Stop session", false);
+    }
 }
 
 #[test]

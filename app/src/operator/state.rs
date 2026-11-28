@@ -1,6 +1,7 @@
 //! Route-independent operator state and its synchronous transitions.
 
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     time::Instant,
 };
@@ -12,6 +13,7 @@ use backend::{
         list_sessions,
     },
 };
+use tokio::sync::oneshot;
 use uuid::Uuid;
 
 use super::Error;
@@ -22,6 +24,24 @@ pub struct CameraState {
     pub config: CameraSettings,
     pub participating: bool,
     pub recorder_status: RecorderStatus,
+}
+
+/// A camera has an entry only while a step is pending or its last step failed.
+pub enum ZoomState {
+    Pending {
+        // Leaving the active session drops this sender and cancels outstanding camera I/O.
+        _cancel_on_drop: oneshot::Sender<()>,
+    },
+    Failed(backend::zoom::Error),
+}
+
+impl ZoomState {
+    pub fn blocks_step(&self) -> bool {
+        matches!(
+            self,
+            Self::Pending { .. } | Self::Failed(backend::zoom::Error::Unsupported)
+        )
+    }
 }
 
 /// Current lifecycle of the single recording session.
@@ -35,6 +55,7 @@ pub enum SessionRunState {
         controller: Option<SessionController>,
         /// Monotonic timeline origin, retained even if metadata later becomes unavailable.
         started_at: Instant,
+        zoom: HashMap<u32, ZoomState>,
     },
     Stopping {
         directory: PathBuf,
@@ -143,12 +164,26 @@ impl OperatorState {
         Ok(operator)
     }
 
-    /// Resolve an explicit zoom target while the session is recording.
-    pub fn camera_for_zoom(&self, camera_id: u32) -> Result<&CameraSettings, Error> {
-        if !matches!(self.session, SessionRunState::Active { .. }) {
+    /// Claim a step synchronously so queued clicks cannot move the same camera twice.
+    pub fn begin_zoom(
+        &mut self,
+        camera_id: u32,
+    ) -> Result<(CameraSettings, oneshot::Receiver<()>), Error> {
+        let index = self.camera_index(camera_id)?;
+        let SessionRunState::Active { zoom, .. } = &mut self.session else {
+            return Err(Error::ZoomUnavailable);
+        };
+        if zoom.get(&camera_id).is_some_and(ZoomState::blocks_step) {
             return Err(Error::ZoomUnavailable);
         }
-        Ok(&self.cameras[self.camera_index(camera_id)?].config)
+        let (cancel, cancelled) = oneshot::channel();
+        zoom.insert(
+            camera_id,
+            ZoomState::Pending {
+                _cancel_on_drop: cancel,
+            },
+        );
+        Ok((self.cameras[index].config.clone(), cancelled))
     }
 
     /// Selects a configured camera and clears only non-fault action messages.
@@ -263,6 +298,7 @@ impl OperatorState {
             directory,
             controller,
             started_at,
+            zoom: HashMap::new(),
         };
         self.message = None;
     }
