@@ -1,8 +1,11 @@
 //! Persistent exercise editing and manual reference preparation, independent of recording selection.
 
-mod checklist;
-mod editor;
 mod ambiguity;
+mod asset_picker;
+mod checklist;
+mod clips;
+mod demonstration;
+mod editor;
 mod preparation;
 mod references;
 mod state;
