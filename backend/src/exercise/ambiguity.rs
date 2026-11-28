@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::{Checklist, Clarification, Error, ExerciseDraft, Result};
 use crate::model::{Completion, JobRole, ModelClient, StructuredJob};
 
-const INSTRUCTIONS: &str = "Identify ambiguities that would stop an instructor from judging a checkpoint consistently. Return only a short question for each material ambiguity. Quote the exact ambiguous phrase from the checkpoint's text and use its existing id. Ask questions in the instructor's language. Use the provided context, order policy and answers. Do not rewrite the checklist, invent requirements, give answers or ask generic questions. A clear checklist needs no questions. Return JSON matching the schema.";
+const INSTRUCTIONS: &str = "Identify ambiguities that would stop an instructor from judging a checkpoint consistently. Return one short question for each material ambiguity. Write the question in the same language as the checkpoint text. An English checkpoint needs an English question. Quote the exact ambiguous phrase and use the checkpoint's existing id. Use the provided context, order policy and answers. Do not rewrite the checklist, invent requirements, give answers or ask generic questions. A clear checklist needs no questions. Return JSON matching the schema.";
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -40,10 +40,25 @@ pub async fn check_for_ambiguity(
             "Add a requirement to every checkpoint before checking for ambiguity".into(),
         ));
     }
-    let schema = serde_json::to_string(&schemars::schema_for!(Response))?;
+    let mut schema = schemars::schema_for!(Response);
+    let properties = schema
+        .get_mut("properties")
+        .expect("question response schema");
+    // A small model can copy a UUID incorrectly even when it asks a relevant question.
+    properties["questions"]["items"]["properties"]["criterion_id"]["enum"] = serde_json::json!(
+        draft
+            .checklist
+            .criteria
+            .iter()
+            .map(|c| c.id)
+            .collect::<Vec<_>>()
+    );
     let request = StructuredJob {
         role: JobRole::ChecklistClarifier,
-        instructions: format!("{INSTRUCTIONS}\nSchema: {schema}"),
+        instructions: format!(
+            "{INSTRUCTIONS}\nSchema: {}",
+            serde_json::to_string(&schema)?
+        ),
         text: serde_json::to_string(&serde_json::json!({
             "source": draft.checklist.criteria,
             "sceneContext": draft.preparation.scene_context,
@@ -53,7 +68,7 @@ pub async fn check_for_ambiguity(
         images: Vec::new(),
         max_output_tokens: None,
     };
-    let completion: Completion<Response> = client.complete(&request).await?;
+    let completion: Completion<Response> = client.complete_with_schema(&request, schema).await?;
     Ok(Completion {
         value: questions_for(&draft.checklist, completion.value)?,
         usage: completion.usage,

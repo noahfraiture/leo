@@ -59,11 +59,23 @@ fn desktop_preparation_publishes_the_selected_clip_caption_and_answer() {
     );
     let message = wait_for_desktop_result(&mut app, &ready, &result);
     assert!(message.starts_with("ok\n"), "{message}");
-    assert_eq!(mock.requests.lock().unwrap().len(), 1);
     let revisions = store.revisions(draft.id).unwrap();
     let [published] = revisions.as_slice() else {
         panic!("one explicit publication expected")
     };
+    let requests = mock.requests.lock().unwrap();
+    let [clarification] = requests.as_slice() else {
+        panic!("one checklist check expected")
+    };
+    let allowed = clarification
+        .pointer("/text/format/schema/properties/questions/items/properties/criterion_id/enum");
+    let checkpoint_ids: Vec<_> = published
+        .checklist
+        .criteria
+        .iter()
+        .map(|item| item.id)
+        .collect();
+    assert_eq!(allowed, Some(&json!(checkpoint_ids)));
     assert_eq!(published.references[0].caption, "The yellow sample box.");
     assert_eq!(published.checklist.criteria[0], draft.checklist.criteria[0]);
     assert_eq!(published.checklist.criteria[1].text, "Close the case.");
