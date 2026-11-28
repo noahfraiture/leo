@@ -60,7 +60,7 @@ pub fn open_evidence(
                 &directory, &manifest, &frame_id, before_ms, after_ms, &cache,
             )
             .map_err(|error| error.to_string())?;
-            let url = media.register(&clip.file.path)?;
+            let url = media.register(clip.file.clone())?;
             Ok::<_, String>((clip, url))
         })
         .await

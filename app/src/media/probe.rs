@@ -7,7 +7,7 @@ use std::path::PathBuf;
 #[derive(Clone)]
 struct ProbeInput {
     clip: Option<PlaybackClip>,
-    path: PathBuf,
+    file: backend::MediaFile,
     initial_seek_ms: u64,
     result: PathBuf,
 }
@@ -32,7 +32,7 @@ pub fn launch_playback_probe(directory: PathBuf, result: PathBuf) {
     let clip = prepare_playback(&directory, &evidence, &frame.id, 2000, 8000, &cache)
         .expect("playback conversion");
     launch_probe(ProbeInput {
-        path: clip.file.path.clone(),
+        file: clip.file.clone(),
         initial_seek_ms: clip.citation_offset_ms,
         clip: Some(clip),
         result,
@@ -42,7 +42,7 @@ pub fn launch_playback_probe(directory: PathBuf, result: PathBuf) {
 pub fn launch_clip_playback_probe(path: PathBuf, result: PathBuf, initial_seek_ms: u64) {
     launch_probe(ProbeInput {
         clip: None,
-        path,
+        file: backend::MediaFile::inspect(&path).expect("playback probe file"),
         initial_seek_ms,
         result,
     });
@@ -67,12 +67,12 @@ fn ProbePlayer() -> Element {
     let registry = use_context::<super::MediaRegistry>();
     let url = use_hook(|| {
         registry
-            .register(&config.path)
+            .register(config.file.clone())
             .expect("registered playback")
     });
     let result = config.result.clone();
     let clip = config.clip.clone();
-    let path = config.path.clone();
+    let path = config.file.path.clone();
     let initial_seek_ms = config.initial_seek_ms;
     use_effect(move || {
         let result = result.clone();
@@ -104,13 +104,11 @@ fn ProbePlayer() -> Element {
                         .as_str()
                         .and_then(|value| value.strip_prefix("data:image/png;base64,"))
                         .and_then(|value| STANDARD.decode(value).ok());
-                    if let Some(bytes) = bytes {
-                        if std::fs::write(&image_path, bytes).is_ok() {
-                            observation.insert(
-                                "decodedFrameArtifact".into(),
-                                serde_json::json!(image_path),
-                            );
-                        }
+                    if let Some(bytes) = bytes
+                        && std::fs::write(&image_path, bytes).is_ok()
+                    {
+                        observation
+                            .insert("decodedFrameArtifact".into(), serde_json::json!(image_path));
                     }
                 }
             }

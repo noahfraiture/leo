@@ -1,29 +1,32 @@
+use backend::MediaFile;
 use dioxus::{desktop::use_asset_handler, prelude::*};
 use std::{
     collections::HashMap,
-    path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 
 /// Opaque asset IDs resolve only to media explicitly registered by the application.
 #[derive(Clone, Default)]
-pub struct MediaRegistry(pub Arc<Mutex<HashMap<String, PathBuf>>>);
+pub struct MediaRegistry(Arc<Mutex<HashMap<String, MediaFile>>>);
 impl MediaRegistry {
-    /// Registers an existing bounded playback derivative, never a model-provided path.
-    pub fn register(&self, path: &Path) -> Result<String, String> {
-        let path = path
-            .canonicalize()
-            .map_err(|_| "Playback file is unavailable")?;
-        if !path.is_file() || path.extension().and_then(|s| s.to_str()) != Some("mp4") {
+    /// Registers a local MP4 supplied by the exercise or recording media store.
+    pub fn register(&self, file: MediaFile) -> Result<String, String> {
+        file.check_path()
+            .map_err(|_| "Playback file changed or is unavailable")?;
+        if file.path.extension().and_then(|s| s.to_str()) != Some("mp4") {
             return Err("Unsupported playback file".into());
         }
         let mut files = self.0.lock().map_err(|_| "Playback registry unavailable")?;
-        if let Some((id, _)) = files.iter().find(|(_, registered)| **registered == path) {
+        if let Some((id, _)) = files.iter().find(|(_, registered)| **registered == file) {
             return Ok(format!("/leo-media/{id}"));
         }
         let id = uuid::Uuid::new_v4().to_string();
-        files.insert(id.clone(), path);
+        files.retain(|_, old| old.path != file.path);
+        files.insert(id.clone(), file);
         Ok(format!("/leo-media/{id}"))
+    }
+    pub fn lookup(&self, id: &str) -> Option<MediaFile> {
+        self.0.lock().ok()?.get(id).cloned()
     }
 }
 
@@ -54,7 +57,7 @@ mod tests {
         let urls = (0..100)
             .map(|_| {
                 registry
-                    .register(&directory.path().join("./clip.mp4"))
+                    .register(MediaFile::inspect(&directory.path().join("./clip.mp4")).unwrap())
                     .unwrap()
             })
             .collect::<BTreeSet<_>>();
@@ -68,7 +71,13 @@ mod tests {
 
         let other = directory.path().join("another.mp4");
         std::fs::write(&other, b"different media").unwrap();
-        assert!(!urls.contains(&registry.register(&other).unwrap()));
+        assert!(
+            !urls.contains(
+                &registry
+                    .register(MediaFile::inspect(&other).unwrap())
+                    .unwrap()
+            )
+        );
         assert_eq!(registry.0.lock().unwrap().len(), 2);
     }
 }

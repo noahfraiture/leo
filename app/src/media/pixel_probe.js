@@ -36,7 +36,11 @@ function inspectVideoPixels(video, includePng = false) {
         context.drawImage(video, 0, 0, canvas.width, canvas.height);
         const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
         let min = 255, max = 0, sum = 0, sumSquares = 0, litPixels = 0;
+        let darkest = 255, brightest = 0;
         for (let index = 0; index < data.length; index += 4) {
+            const luma = 0.2126 * data[index] + 0.7152 * data[index + 1] + 0.0722 * data[index + 2];
+            darkest = Math.min(darkest, luma);
+            brightest = Math.max(brightest, luma);
             let lit = false;
             for (let channel = 0; channel < 3; channel++) {
                 const value = data[index + channel];
@@ -51,7 +55,7 @@ function inspectVideoPixels(video, includePng = false) {
         const count = canvas.width * canvas.height * 3;
         const mean = sum / count;
         result.pixels = {
-            width: canvas.width, height: canvas.height, min, max, mean,
+            width: canvas.width, height: canvas.height, min, max, mean, lumaRange: brightest - darkest,
             standardDeviation: Math.sqrt(Math.max(0, sumSquares / count - mean * mean)),
             litPixelFraction: litPixels / (canvas.width * canvas.height),
             nonBlack: max > 16 && mean > 2,
