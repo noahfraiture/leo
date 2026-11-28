@@ -1,53 +1,29 @@
-use super::evaluation::Evaluation;
+use super::{evaluation::Evaluation, recordings::Recordings};
 use crate::{
     analysis::{AnalysisContext, AnalysisTab},
     exercises::ExerciseEditor,
 };
 use dioxus::prelude::*;
 
-/// Separates reusable exercise preparation from evaluating a selected recording.
+/// Prepare a reusable exercise or review the recording selected from the inbox.
 #[component]
 pub fn Analyze() -> Element {
-    let AnalysisContext { mut state } = use_context::<AnalysisContext>();
+    let AnalysisContext { state } = use_context();
     let tab = state.read().tab;
     let configuration_error = use_context::<crate::settings::ResolvedSettings>().analysis_error;
     rsx! {
-        article { class: "m-2 flex min-w-0 flex-col gap-5",
-            header {
-                h1 { id: "analyze-title", class: "text-xl font-semibold", "Analyze exercises" }
-                p { class: "mt-1 text-sm opacity-70",
-                    "Prepare one checklist and its reference images, then evaluate recordings against that configuration."
-                }
-            }
+        article { id: "analysis-content", class: "mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 pt-5 pb-10 sm:px-6 sm:pt-7",
             if let Some(error) = configuration_error {
                 p { class: "alert alert-warning", role: "alert",
-                    "Analysis settings need attention: {error}. Open Settings, correct the model configuration, save, and restart Leo."
-                }
-            }
-            div {
-                class: "tabs tabs-boxed self-start",
-                role: "tablist",
-                aria_label: "Analysis workflow",
-                button {
-                    id: "analysis-configure-tab",
-                    role: "tab",
-                    class: if tab == AnalysisTab::Configure { "tab tab-active" } else { "tab" },
-                    aria_selected: tab == AnalysisTab::Configure,
-                    onclick: move |_| state.write().tab = AnalysisTab::Configure,
-                    "1. Exercise setup"
-                }
-                button {
-                    id: "analysis-evaluate-tab",
-                    role: "tab",
-                    class: if tab == AnalysisTab::Evaluate { "tab tab-active" } else { "tab" },
-                    aria_selected: tab == AnalysisTab::Evaluate,
-                    onclick: move |_| state.write().tab = AnalysisTab::Evaluate,
-                    "2. Evaluate recording"
+                    "Analysis settings need attention: {error}"
                 }
             }
             match tab {
                 AnalysisTab::Configure => rsx! {
                     ExerciseEditor {}
+                },
+                AnalysisTab::Recordings => rsx! {
+                    Recordings {}
                 },
                 AnalysisTab::Evaluate => rsx! {
                     Evaluation {}

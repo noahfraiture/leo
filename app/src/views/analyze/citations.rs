@@ -1,10 +1,7 @@
 use std::collections::HashSet;
 
-use super::labels::timestamp;
-use crate::{
-    analysis::{self, AnalysisContext},
-    media::MediaRegistry,
-};
+use super::labels::{RecordedCameras, timestamp};
+use crate::analysis::{self, AnalysisContext};
 use backend::analysis::RunSnapshot;
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -13,22 +10,52 @@ use uuid::Uuid;
 #[component]
 pub fn EvidenceButton(session_id: Uuid, run_id: Uuid, frame_id: String, label: String) -> Element {
     let context = use_context::<AnalysisContext>();
-    let media = use_context::<MediaRegistry>();
-    rsx! { button { class: "btn btn-outline btn-sm", "data-evidence-id": frame_id.clone(),
-        onclick: move |_| analysis::open_evidence(context, media.clone(), session_id, run_id, frame_id.clone(), 5_000, 10_000), "{label}"
-    } }
+    rsx! {
+        button {
+            class: "btn btn-outline btn-sm",
+            "data-evidence-id": frame_id.clone(),
+            onclick: move |_| {
+                let at = context
+                    .state
+                    .peek()
+                    .sessions
+                    .get(&session_id)
+                    .and_then(|s| s.runs.get(&run_id))
+                    .and_then(|r| r.snapshot.checkpoint.evidence.frame(&frame_id))
+                    .map(|frame| frame.session_offset_ms);
+                if let Some(ms) = at {
+                    analysis::seek_playback(context, session_id, run_id, ms);
+                }
+            },
+            "{label}"
+        }
+    }
 }
 
 /// The same candidate links are used for model findings and preserved human corrections.
 #[component]
 pub fn CitationLinks(session_id: Uuid, run_id: Uuid, citations: Vec<(String, String)>) -> Element {
-    rsx! { div { class: "mt-2 flex max-h-40 flex-wrap gap-2 overflow-y-auto",
-        for (id, label) in citations { EvidenceButton { key: "{id}", session_id, run_id, frame_id: id, label } }
-    } }
+    rsx! {
+        div { class: "mt-2 flex max-h-40 flex-wrap gap-2 overflow-y-auto",
+            for (id, label) in citations {
+                EvidenceButton {
+                    key: "{id}",
+                    session_id,
+                    run_id,
+                    frame_id: id,
+                    label,
+                }
+            }
+        }
+    }
 }
 
 /// Resolve unique candidate IDs in recording-time and camera order, excluding unknown IDs.
-pub fn citation_labels(snapshot: &RunSnapshot, ids: &[String]) -> Vec<(String, String)> {
+pub fn citation_labels(
+    snapshot: &RunSnapshot,
+    ids: &[String],
+    cameras: &RecordedCameras,
+) -> Vec<(String, String)> {
     let mut seen = HashSet::new();
     let mut frames: Vec<_> = ids
         .iter()
@@ -42,8 +69,8 @@ pub fn citation_labels(snapshot: &RunSnapshot, ids: &[String]) -> Vec<(String, S
             (
                 frame.id.clone(),
                 format!(
-                    "Camera {} · {}",
-                    frame.camera_id,
+                    "{} · {}",
+                    cameras.name(frame.camera_id),
                     timestamp(frame.session_offset_ms)
                 ),
             )
