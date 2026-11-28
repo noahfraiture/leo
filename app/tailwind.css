@@ -1,11 +1,11 @@
 @import "tailwindcss" source(none);
 @source "./src";
 @plugin "./assets/styling/daisyui.mjs" {
-    themes: cupcake --default, dark --prefersdark;
+    themes: cupcake --default;
 }
 
-/* The instructor workspace uses the palette and type of the approved review sheet. */
-.analysis-workspace[data-theme] {
+/* Shared by capture, exercise preparation, review, and application settings. */
+:root {
     color-scheme: light;
     --color-base-100: #fffef9;
     --color-base-200: #eef2e9;
@@ -27,29 +27,36 @@
     background: #f7f7f0;
     color: var(--color-base-content);
 }
-.analysis-workspace :is(h1, h2) {
+h1, h2 {
     font-family: "Iowan Old Style", Georgia, serif;
     font-weight: 500;
     letter-spacing: -0.035em;
     line-height: 1.12;
 }
-.analysis-workspace h1 { font-size: clamp(2.1rem, 4vw, 3.6rem); }
-.analysis-workspace h2 { font-size: 1.55rem; }
-.analysis-workspace .form-control { display: flex; flex-direction: column; gap: 0.25rem; }
-.analysis-workspace .text-success { color: var(--color-success-content); }
-.analysis-workspace .text-warning { color: var(--color-warning-content); }
-.analysis-workspace .text-error { color: var(--color-error-content); }
-.analysis-workspace :focus-visible { outline: 3px solid #a9642e; outline-offset: 2px; }
-.analysis-bar { background: #163f35; color: #fffef9; }
-.analysis-bar :is(a, button) {
+h1 { font-size: clamp(2.1rem, 4vw, 3.6rem); }
+h2 { font-size: 1.55rem; }
+.form-control { display: flex; flex-direction: column; gap: 0.25rem; }
+.text-success { color: var(--color-success-content); }
+.text-warning { color: var(--color-warning-content); }
+.text-error { color: var(--color-error-content); }
+:focus-visible { outline: 3px solid #a9642e; outline-offset: 2px; }
+
+@layer components {
+    .page-width { @apply mx-auto w-full max-w-7xl px-4 sm:px-6; }
+    .panel { @apply min-w-0 rounded-box border border-base-300 bg-base-100 p-4; }
+    details.panel > summary { @apply cursor-pointer font-medium; }
+}
+
+.app-bar { background: #163f35; color: #fffef9; }
+.app-bar :is(a, button) {
     display: inline-block;
     padding: 0.45rem 0.65rem;
     border-radius: 0.4rem;
     color: #deebe3;
     cursor: pointer;
 }
-.analysis-bar :is(a, button):hover, .analysis-bar [aria-current="page"] {
+.app-bar :is(a, button):hover, .app-bar [aria-current="page"] {
     background: #31594b;
     color: white;
 }
-.analysis-bar :focus-visible { outline-color: #f6ddb0; }
+.app-bar :focus-visible { outline-color: #f6ddb0; }

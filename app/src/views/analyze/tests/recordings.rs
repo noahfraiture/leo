@@ -4,7 +4,7 @@ use backend::analysis::{InboxRun, ReviewMark, RunStage};
 use uuid::Uuid;
 
 #[test]
-fn sidebar_distinguishes_unloaded_history_paused_work_and_ready_results() {
+fn recording_summary_distinguishes_unloaded_history_paused_work_and_ready_results() {
     let id = Uuid::new_v4();
     let directory = std::path::Path::new("/recordings/original");
     let mut page = AnalysisPageState::default();

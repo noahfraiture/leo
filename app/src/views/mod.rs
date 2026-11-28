@@ -1,4 +1,4 @@
-//! Desktop route, layout, and sidebar components.
+//! Desktop routes and their shared layout.
 
 mod layout;
 pub use layout::Layout;
@@ -10,7 +10,6 @@ mod monitor;
 pub use monitor::Monitor;
 
 mod settings;
-pub use settings::{Settings, SettingsContext, SettingsPageState, SettingsSidebar};
+pub use settings::{Settings, SettingsContext, SettingsPageState};
 
-mod sidebar;
-pub use sidebar::Sidebar;
+mod navigation;

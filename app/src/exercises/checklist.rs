@@ -14,7 +14,7 @@ pub fn CheckpointEditor(exercise_id: Uuid) -> Element {
     let criteria = &editor.draft.checklist.criteria;
     let selected = editor.selected_checkpoint;
     rsx! {
-        section { class: "min-w-0 rounded-xl border border-base-300 bg-base-100 p-4 sm:p-5", aria_label: "Checkpoints",
+        section { class: "panel sm:p-5", aria_label: "Checkpoints",
             div { class: "flex items-center justify-between gap-2",
                 h2 { class: "font-serif text-2xl leading-tight tracking-tight", "Checkpoints" }
                 button { id: "checkpoint-add", class: "btn btn-outline btn-sm",

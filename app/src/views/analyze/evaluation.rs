@@ -164,8 +164,8 @@ fn SelectedRun(session_id: Uuid, run_id: Uuid) -> Element {
             } else {
                 RunProgress { session_id, run_id }
             }
-            details { class: "rounded-box border border-base-300 p-3 text-sm",
-                summary { class: "cursor-pointer font-medium", "Analysis details" }
+            details { class: "panel bg-transparent p-3 text-sm",
+                summary { "Analysis details" }
                 if snapshot.checkpoint.stage == backend::analysis::RunStage::Ready {
                     RunProgress { session_id, run_id }
                 }

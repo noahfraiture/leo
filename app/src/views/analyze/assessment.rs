@@ -39,7 +39,7 @@ pub fn OverallAssessment(session_id: Uuid, run_id: Uuid) -> Element {
         || session.loading;
     rsx! {
         section {
-            class: "rounded-box border border-base-300 p-4",
+            class: "panel bg-transparent",
             aria_label: "Review summary",
             if let Some(error) = &entry.review_error {
                 p { role: "alert", class: "alert alert-error", "{error}" }

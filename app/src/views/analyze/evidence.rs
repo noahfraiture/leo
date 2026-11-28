@@ -69,7 +69,7 @@ pub fn EvidenceViewer(session_id: Uuid, run_id: Uuid, criterion_id: Uuid) -> Ele
     let citations = citation_labels(snapshot, &finding.evidence_ids, &cameras);
     rsx! {
         section {
-            class: "flex min-w-0 flex-col gap-4 rounded-box border border-base-300 bg-base-100 p-4",
+            class: "panel flex flex-col gap-4",
             aria_label: "Checkpoint review",
             header {
                 p { class: "text-sm opacity-70",

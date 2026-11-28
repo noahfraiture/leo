@@ -38,7 +38,7 @@ pub fn CheckpointList(session_id: Uuid, run_id: Uuid) -> Element {
     let selected = entry.selected_criterion;
     rsx! {
         section {
-            class: "rounded-box border border-base-300 bg-base-100 p-3",
+            class: "panel p-3",
             aria_label: "Checkpoints",
             h3 { class: "font-semibold", "Checkpoints" }
             p { class: "text-sm opacity-70", "{reviewed} of {criteria.len()} reviewed" }

@@ -34,7 +34,7 @@ pub fn RunProgress(session_id: Uuid, run_id: Uuid) -> Element {
         .count();
     rsx! {
         section {
-            class: "flex w-full max-w-3xl flex-col gap-3 rounded-box border border-base-300 bg-base-100 p-4",
+            class: "panel flex w-full max-w-3xl flex-col gap-3",
             aria_label: "Analysis run progress",
             h3 { class: "font-semibold", role: "status", "{stage_label(checkpoint.stage)}" }
             if checkpoint.stage != RunStage::Ready {

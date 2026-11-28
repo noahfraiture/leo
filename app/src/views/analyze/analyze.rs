@@ -12,7 +12,7 @@ pub fn Analyze() -> Element {
     let tab = state.read().tab;
     let configuration_error = use_context::<crate::settings::ResolvedSettings>().analysis_error;
     rsx! {
-        article { id: "analysis-content", class: "mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 pt-5 pb-10 sm:px-6 sm:pt-7",
+        article { id: "analysis-content", class: "flex min-w-0 flex-col gap-4",
             if let Some(error) = configuration_error {
                 p { class: "alert alert-warning", role: "alert",
                     "Analysis settings need attention: {error}"

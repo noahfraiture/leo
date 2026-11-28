@@ -186,7 +186,7 @@ fn ConfigurationBody(exercise_id: Uuid) -> Element {
             CheckpointEditor { exercise_id }
         }
         ReferenceLibrary { exercise_id }
-        details { class: "rounded-xl border border-base-300 bg-base-100 p-4",
+        details { class: "panel",
             summary { class: "cursor-pointer font-semibold", "Scene and checkpoint order" }
             super::preparation::ContextEditor { exercise_id }
         }

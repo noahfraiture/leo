@@ -30,7 +30,7 @@ pub fn FrozenRunSettings(
     rsx! {
         details {
             id: "analysis-frozen-settings",
-            class: "rounded-box border border-base-300 p-3 text-sm",
+            class: "panel bg-transparent p-3 text-sm",
             summary { class: "font-semibold", "Settings saved with this run" }
             p { class: "mt-3 font-medium", "{model.name} · {model.model}" }
             p { class: "text-sm",

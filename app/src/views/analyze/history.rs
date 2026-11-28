@@ -103,7 +103,7 @@ pub fn ArchivedHistory(session_id: Uuid) -> Element {
         .unwrap_or_default();
     rsx! {
         if !archived.is_empty() {
-            details { class: "rounded-box border border-base-300 p-3 text-sm",
+            details { class: "panel bg-transparent p-3 text-sm",
                 summary { "Previous strategy and unavailable runs ({archived.len()})" }
                 for run in archived {
                     section { class: "mt-3 border-t border-base-300 pt-3",

@@ -80,7 +80,7 @@ pub fn RunSetup(session_id: Uuid) -> Element {
     });
     rsx! {
         section {
-            class: "w-full max-w-3xl rounded-box border border-base-300 bg-base-100 p-5",
+            class: "panel w-full max-w-3xl p-5",
             aria_label: "Start an analysis run",
             h2 { "Start an analysis" }
             div { class: "mt-3 grid gap-3 md:grid-cols-2",

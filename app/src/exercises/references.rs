@@ -12,7 +12,7 @@ pub fn ReferenceLibrary(exercise_id: Uuid) -> Element {
     let editor = &page.configurations[&exercise_id];
     rsx! {
         section {
-            class: "rounded-box border border-base-300 bg-base-100 p-4",
+            class: "panel",
             aria_label: "Exercise images",
             div { class: "flex flex-wrap items-baseline justify-between gap-2",
                 h3 { class: "text-lg font-semibold", "Exercise images" }

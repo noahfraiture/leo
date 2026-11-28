@@ -132,7 +132,7 @@ pub fn Recordings() -> Element {
             if rows.is_empty() {
                 p { class: "text-sm", "No completed sessions found." }
             } else {
-                ul { class: "divide-y divide-base-300 overflow-hidden rounded-box border border-base-300 bg-base-100",
+                ul { class: "panel divide-y divide-base-300 overflow-hidden p-0",
                     for (session_id, title, details, status) in rows {
                         li { key: "{session_id}",
                             button {
@@ -165,7 +165,7 @@ pub fn Recordings() -> Element {
             if !incomplete.is_empty() {
                 h3 { class: "font-semibold", "Recordings needing repair" }
                 for directory in incomplete {
-                    div { class: "rounded-box border border-base-300 p-3 text-sm",
+                    div { class: "panel bg-transparent p-3 text-sm",
                         p { "Recording metadata or identity needs repair before analysis." }
                         p { class: "break-all", "{directory.display()}" }
                         button {
@@ -252,5 +252,5 @@ fn recording_summary(
     summary
 }
 #[cfg(test)]
-#[path = "tests/sidebar.rs"]
+#[path = "tests/recordings.rs"]
 mod tests;

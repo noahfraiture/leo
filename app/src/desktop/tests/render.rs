@@ -12,7 +12,7 @@ use crate::{
     settings::{
         CameraSettings, LogLevel, ResolvedSettings, Settings as ApplicationSettings, SettingsStore,
     },
-    test_support::{RenderHarness, opening_tag_before, opening_tag_with_marker, ready_preview},
+    test_support::{RenderHarness, opening_tag_before, ready_preview},
 };
 
 fn render_app(bootstrap: Bootstrap, settings: InitialSettings) -> String {
@@ -95,19 +95,34 @@ fn zero_camera_runtime_keeps_analysis_available_without_recording() {
 
 #[test]
 fn primary_navigation_links_every_route_and_marks_the_current_one() {
-    let html = RenderHarness::new().render(ready_preview());
-    let navigation = opening_tag_with_marker(&html, "nav", r#"id="navbutton""#);
-
-    for label in ["Monitor", "Analyze", "Settings"] {
-        assert!(
-            opening_tag_before(&html, "a", label).contains("href="),
-            "{html}"
-        );
+    for (route, current) in [
+        ("/", "Monitor"),
+        ("/settings", "Settings"),
+        ("/analyze", "Recordings"),
+    ] {
+        let mut harness = RenderHarness::new();
+        harness.analysis.tab = crate::analysis::AnalysisTab::Evaluate;
+        let html = harness.render_at(ready_preview(), route);
+        let nav = html
+            .split_once("<nav")
+            .unwrap()
+            .1
+            .split_once("</nav>")
+            .unwrap()
+            .0;
+        assert!(nav.contains(r#"aria-label="Primary navigation""#));
+        assert_eq!(nav.matches(r#"aria-current="page""#).count(), 1, "{nav}");
+        let current_tag = if route == "/analyze" {
+            assert!(nav.contains("Exercise editor"));
+            opening_tag_before(nav, "button", current)
+        } else {
+            assert!(opening_tag_before(nav, "a", "Analyze").contains(r#"href="/analyze""#));
+            opening_tag_before(nav, "a", current)
+        };
+        assert!(current_tag.contains(r#"aria-current="page""#), "{nav}");
+        assert!(opening_tag_before(nav, "a", "Monitor").contains(r#"href="/""#));
+        assert!(opening_tag_before(nav, "a", "Settings").contains(r#"href="/settings""#));
     }
-    assert!(
-        opening_tag_before(&html, "a", "Monitor").contains(r#"aria-current="page""#),
-        "{navigation}"
-    );
 }
 
 #[test]

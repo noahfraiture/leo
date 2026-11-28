@@ -55,7 +55,7 @@ pub fn DemonstrationPanel(exercise_id: Uuid, selected: Option<Uuid>) -> Element 
             id: "exercise-demonstration-panel",
             aria_label: "Full demonstration",
             tabindex: "-1",
-            class: "min-w-0 rounded-xl border border-base-300 bg-base-100 p-4 outline-primary focus-visible:outline-2 sm:p-5",
+            class: "panel outline-primary focus-visible:outline-2 sm:p-5",
             div { class: "flex flex-wrap items-center gap-2",
                 h2 { class: "mr-auto font-serif text-2xl leading-tight tracking-tight", "Full demonstration" }
                 AssetPicker {

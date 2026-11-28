@@ -12,7 +12,7 @@ pub fn FrozenExercise(exercise: ExerciseRevision) -> Element {
         ChecklistOrder::ExplicitOnly => "Only order explicitly required by a step",
     };
     rsx! {
-        details { class: "rounded-box border border-base-300 p-3 text-sm",
+        details { class: "panel bg-transparent p-3 text-sm",
             summary { class: "font-semibold", "Exercise saved with this run" }
             p { class: "mt-3", "Context: {exercise.preparation.scene_context}" }
             p { class: "mt-2", "Order: {policy}" }

@@ -1,119 +1,90 @@
-use crate::{
-    Route, RuntimeAvailability,
-    operator::OperatorState,
-    views::{Analyze, Monitor, Settings, Sidebar},
-};
+use super::navigation::Navigation;
+use crate::{Route, RuntimeAvailability, operator::OperatorState};
 use dioxus::prelude::*;
 
-/// Wraps route navigation, route-specific controls, shared messages, and content.
+/// All routes share a header and page. Setup and recovery can render before the recorder starts.
 #[component]
 pub fn Layout() -> Element {
     let route = use_route::<Route>();
     let availability = use_context::<RuntimeAvailability>();
-
+    let ready = matches!(availability, RuntimeAvailability::Ready { .. });
     rsx! {
-        div {
-            class: if matches!(route, Route::Analyze {}) {
-                "analysis-workspace flex h-screen flex-col"
-            } else {
-                "flex min-h-screen flex-col gap-2 p-2 lg:h-screen lg:flex-row"
-            },
-            "data-theme": matches!(route, Route::Analyze {}).then_some("cupcake"),
-            Sidebar { route: route.clone() }
-            main {
-                id: "body",
-                class: "min-w-0 flex-1 overflow-y-auto",
-                if matches!(&availability, RuntimeAvailability::Ready { .. })
-                    && !matches!(&route, Route::Settings {})
-                {
-                    OperatorAlert {}
+        div { class: "flex h-screen flex-col",
+            Navigation { analysis_open: ready && matches!(route, Route::Analyze {}) }
+            // A new route starts at its heading even when the previous page was scrolled to the bottom.
+            for page in [route] {
+                main { key: "{page}", id: "body", class: "min-h-0 flex-1 overflow-y-auto",
+                    div { class: "page-width flex flex-col gap-4 pt-5 pb-10 sm:pt-7",
+                        if ready && !matches!(page, Route::Settings {}) {
+                            OperatorAlert {}
+                        }
+                        {route_content(page, availability.clone())}
+                    }
                 }
-                RouteContent { route: route.clone(), availability }
             }
         }
     }
 }
 
-/// Reads ready-only operator state and renders its route-independent failure alert.
-///
-/// Keeping this context consumer behind a component boundary lets setup and failed shells render
-/// the same layout without installing operational contexts.
+fn route_content(route: Route, availability: RuntimeAvailability) -> Element {
+    use RuntimeAvailability::{Failed, Ready, SetupRequired};
+    let failure = match (&route, availability) {
+        (Route::Monitor {}, Ready { camera_count: 0 }) => {
+            return settings_prompt(
+                "No cameras are configured",
+                "Add a camera in Settings, save, then restart Leo before recording.",
+                None,
+            );
+        }
+        (Route::Monitor {}, Ready { .. }) => return rsx! {
+            div { class: "grid items-start gap-4 min-[851px]:grid-cols-[minmax(0,1fr)_18rem]",
+                Outlet::<Route> {}
+                aside { class: "panel", super::monitor::Sidebar {} }
+            }
+        },
+        (Route::Settings {}, _) => return rsx! {
+            div { class: "grid items-start gap-4 min-[851px]:grid-cols-[18rem_minmax(0,1fr)]",
+                aside { class: "panel", super::settings::SettingsSidebar {} }
+                Outlet::<Route> {}
+            }
+        },
+        (_, Ready { .. }) => return rsx! { Outlet::<Route> {} },
+        (_, Failed { message }) => Some(message),
+        (_, SetupRequired) => None,
+    };
+    let title = if matches!(route, Route::Monitor {}) {
+        "Monitor is unavailable"
+    } else {
+        "Analyze is unavailable"
+    };
+    settings_prompt(
+        title,
+        "Configure Leo, save, then restart to make this route available.",
+        failure,
+    )
+}
+
+fn settings_prompt(title: &str, guidance: &str, failure: Option<String>) -> Element {
+    rsx! {
+        section { class: "panel flex max-w-3xl flex-col items-start gap-3", aria_labelledby: "setup-title",
+            h1 { id: "setup-title", "{title}" }
+            if let Some(message) = failure {
+                p { class: "alert alert-error", role: "alert", "Leo could not start: {message}" }
+            }
+            p { "{guidance}" }
+            Link { class: "btn btn-primary", to: Route::Settings {}, "Settings" }
+        }
+    }
+}
+
+/// Read the operator context only after the recorder runtime has started.
 #[component]
 fn OperatorAlert() -> Element {
     let operator = use_context::<Signal<OperatorState>>();
     let message = operator.read().message.clone();
-
     rsx! {
         if let Some(message) = message {
-            div {
-                class: "alert alert-error m-2",
-                role: "alert",
-                aria_live: "assertive",
-                span { "{message}" }
-            }
-        }
-    }
-}
-
-#[component]
-fn RouteContent(route: Route, availability: RuntimeAvailability) -> Element {
-    match route {
-        Route::Settings {} => rsx! {
-            Settings {}
-        },
-        Route::Monitor {} => match availability {
-            RuntimeAvailability::Ready { camera_count } if camera_count > 0 => rsx! {
-                Monitor {}
-            },
-            RuntimeAvailability::Ready { .. } => no_cameras(),
-            RuntimeAvailability::SetupRequired => unavailable_route("Monitor", None),
-            RuntimeAvailability::Failed { message } => unavailable_route("Monitor", Some(message)),
-        },
-        Route::Analyze {} => match availability {
-            RuntimeAvailability::Ready { .. } => rsx! {
-                Analyze {}
-            },
-            RuntimeAvailability::SetupRequired => unavailable_route("Analyze", None),
-            RuntimeAvailability::Failed { message } => unavailable_route("Analyze", Some(message)),
-        },
-    }
-}
-
-fn no_cameras() -> Element {
-    rsx! {
-        section {
-            class: "m-2 flex flex-col gap-3 rounded-box border border-base-300 p-5",
-            aria_labelledby: "no-cameras-title",
-            h1 {
-                id: "no-cameras-title",
-                class: "text-xl font-semibold",
-                "No cameras are configured"
-            }
-            p { "Add a camera in Settings, save, then restart Leo before recording." }
-            Link { class: "btn btn-primary self-start", to: Route::Settings {}, "Settings" }
-        }
-    }
-}
-
-fn unavailable_route(route_name: &'static str, failure: Option<String>) -> Element {
-    rsx! {
-        section {
-            class: "m-2 flex flex-col gap-3 rounded-box border border-base-300 p-5",
-            aria_labelledby: "unavailable-route-title",
-            h1 {
-                id: "unavailable-route-title",
-                class: "text-xl font-semibold",
-                "{route_name} is unavailable"
-            }
-            if let Some(message) = failure {
-                div {
-                    class: "alert alert-error",
-                    role: "alert",
-                    "Leo could not start: {message}"
-                }
-            }
-            p { "Configure Leo, save, then restart to make this route available." }
-            Link { class: "btn btn-primary self-start", to: Route::Settings {}, "Settings" }
+            p { class: "alert alert-error", role: "alert", "{message}" }
         }
     }
 }
