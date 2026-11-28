@@ -52,9 +52,7 @@ Leo owns production configuration in Settings and one platform settings file:
 | Cameras | Generated immutable ID, name, RTSP URL, and initial analysis inclusion for each camera. |
 | Data root | Optional parent for `sessions/` and `logs/`; blank uses the platform default. |
 | Recorder timeout | Initial all-camera readiness and bounded RTSP I/O timeout in seconds. |
-| Model profiles | Provider connection, served model, memory allowance, image limit, and optional output-token and reasoning settings. |
-| Evidence settings | Shared frame-window span, overlap, image sizing, and image detail. |
-| Provider credentials | OpenAI API key and optional base URL. Model profiles select a provider connection. |
+| Analysis preset | Standard for everyday reviews or Fast preview for demos and smaller computers. Both run the full workflow locally. |
 | Log level | `error`, `warn`, `info`, `debug`, or `trace` for stderr and JSON logs. |
 
 | Platform | Settings file | Default data root |
@@ -62,7 +60,9 @@ Leo owns production configuration in Settings and one platform settings file:
 | macOS | `~/Library/Application Support/Leo/settings.json` | `~/Library/Application Support/Leo/data/` |
 | Linux | `${XDG_CONFIG_HOME:-$HOME/.config}/leo/settings.json` | `${XDG_DATA_HOME:-$HOME/.local/share}/leo/` |
 
-Save is allowed while recording or analysis is active, but it never changes or interrupts the active runtime. Restart Leo to apply saved changes. Changing the data root does not move old sessions.
+Saving a preset applies it to the next checklist check or new analysis. A paused run resumes with its original model. Restart Leo to activate changes to cameras, storage, logging or recorder settings.
+
+The first model request downloads the selected weights and vision encoder. Standard uses Qwen3.8-27B (17.5 GB) and Fast preview uses Qwen3.5-4B (3.4 GB). Leo verifies both files and reuses them offline. To equip an offline machine, copy the selected preset directory from `models/` under the platform's **default data root** to the same location on the destination. Opening completed reviews requires only the recording and its saved analysis.
 
 The initial scan samples each included camera every 1,000 ms. Including a camera starts a new sampling period immediately. Each recording stores the interval chosen by the application.
 
@@ -70,7 +70,7 @@ Analysis runs save their model and evidence settings. Resume uses the saved run 
 
 If participation metadata cannot be saved, camera recording continues, controls show the last saved selections, and Stop still works. After Stop, retained recordings with incomplete metadata appear in Analyze with an option to open their folder. A new recording session is allowed when media finalization succeeded. Actual recorder failures still require recovery.
 
-This version requires settings schema 5 and session event schema 3. There is no migration of old metadata; existing recording files are retained.
+Leo reads settings schema 6 and session event schema 3. Opening schema 5 retains camera and storage settings and selects Standard. The next Save writes the new settings format.
 
 ## Development
 

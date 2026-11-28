@@ -30,7 +30,7 @@ LEO_RUN_PAID_OPENAI_TEST=1 LEO_E2E_REAL_OPENAI=1 just test-paid
 
 **Requires:** the local and provider checks pass; the actual H.264 RTSP camera or cameras and intended external storage are available; and the provider request has explicit cost approval.
 
-1. Launch `just app`. In Settings, configure the actual camera or cameras, select the external data root, configure named model connections and profiles with their memory/request limits, choose the log level, and confirm the recorder timeout. Checklist review and recording analysis each select a model directly in Analyze; legacy model sets are not used by this flow.
+1. Launch `just app`. In Settings, configure the actual camera or cameras, select the external data root, choose the analysis preset, choose the log level, and confirm the recorder timeout.
 2. Save, restart Leo, and confirm Settings shows the intended data path.
 3. Confirm every configured physical preview moves.
 4. Start a session and confirm every configured camera records.

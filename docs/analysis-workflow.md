@@ -13,9 +13,11 @@ An instructor edits one draft on one screen. Publishing creates an immutable rev
 | Optionally select **Check for ambiguity**. Read the quoted wording and answer or dismiss the question in place. | The instructor controls the wording. Only current, answered questions are supplied as clarifications during analysis. |
 | Save the draft or publish. | An analysis uses the exact published revision selected at launch. |
 
+Saving **Standard** or **Fast preview** in Settings applies to the next checklist check and new analysis. Both presets use the same evidence and review flow.
+
 ## Evaluate a recording
 
-1. Open **Recordings**, then click a recording. Choose a published exercise and a model for a new analysis, or open a previous run for that recording.
+1. Open **Recordings**, then click a recording. Choose a published exercise for a new analysis, or open a previous run for that recording.
 2. During analysis, the activity log shows the stage, progress and any failure. **Resume** continues from saved replies.
 3. Review the checkpoint list. Each row shows its requirement, judgment and review status. **Needs attention only** filters to unmet and uncertain decisions.
 4. Select a checkpoint and click a citation or seek on the shared recording timeline. All available cameras follow the same play, pause and seek controls. A camera gap is shown at its actual position. Retry can restore an unavailable angle while the others stay on screen. Instructor examples open separately.
