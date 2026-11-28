@@ -1,4 +1,4 @@
-use std::{collections::HashSet, fmt};
+use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
@@ -155,61 +155,6 @@ impl ModelProfile {
 pub struct ModelSnapshot {
     pub profile: ModelProfile,
     pub provider: ProviderSnapshot,
-}
-
-/// Independent visual readers and the models used for review and checklist suggestions.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ModelSet {
-    pub id: String,
-    pub name: String,
-    pub reader_ids: Vec<String>,
-    pub reviewer_id: String,
-    pub formatter_id: String,
-}
-
-/// Fully resolved role selections. A role may reuse another role's model profile.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ResolvedModelSet {
-    pub id: String,
-    pub name: String,
-    pub readers: Vec<ModelSnapshot>,
-    pub reviewer: ModelSnapshot,
-    pub formatter: ModelSnapshot,
-}
-
-impl ModelSet {
-    /// Validates only this set and its selected models, leaving unrelated sets usable.
-    pub fn resolve(
-        &self,
-        profiles: &[ModelProfile],
-        providers: &[ProviderConnection],
-    ) -> Result<ResolvedModelSet> {
-        if self.id.trim().is_empty() || self.name.trim().is_empty() {
-            return Err(Error::BlankField("model set ID or name"));
-        }
-        if self.reader_ids.is_empty()
-            || self.reader_ids.iter().collect::<HashSet<_>>().len() != self.reader_ids.len()
-        {
-            return Err(Error::InvalidReaders);
-        }
-        let resolve = |id: &String| -> Result<ModelSnapshot> {
-            let mut matches = profiles.iter().filter(|profile| profile.id == *id);
-            let profile = matches.next().ok_or(Error::UnknownModel)?;
-            if matches.next().is_some() {
-                return Err(Error::UnknownModel);
-            }
-            profile.resolve(providers)
-        };
-        Ok(ResolvedModelSet {
-            id: self.id.clone(),
-            name: self.name.clone(),
-            readers: self.reader_ids.iter().map(resolve).collect::<Result<_>>()?,
-            reviewer: resolve(&self.reviewer_id)?,
-            formatter: resolve(&self.formatter_id)?,
-        })
-    }
 }
 
 #[cfg(test)]

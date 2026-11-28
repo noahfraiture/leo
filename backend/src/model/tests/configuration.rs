@@ -54,41 +54,6 @@ fn endpoint_rejects_embedded_credentials_and_secret_query_parameters() {
 }
 
 #[test]
-fn valid_set_ignores_an_unrelated_invalid_model() {
-    let valid = profile();
-    let invalid = ModelProfile {
-        id: "unrelated".into(),
-        provider_id: "absent".into(),
-        ..profile()
-    };
-    let set = ModelSet {
-        id: "set".into(),
-        name: "Local set".into(),
-        reader_ids: vec![valid.id.clone()],
-        reviewer_id: valid.id.clone(),
-        formatter_id: valid.id.clone(),
-    };
-    let resolved = set.resolve(&[valid, invalid], &[provider()]).unwrap();
-    assert_eq!(resolved.readers[0], resolved.reviewer);
-    assert_eq!(resolved.formatter.profile.id, "reader");
-}
-
-#[test]
-fn repeated_reader_does_not_masquerade_as_an_independent_reader() {
-    let set = ModelSet {
-        id: "set".into(),
-        name: "Local set".into(),
-        reader_ids: vec!["reader".into(), "reader".into()],
-        reviewer_id: "reader".into(),
-        formatter_id: "reader".into(),
-    };
-    assert!(matches!(
-        set.resolve(&[profile()], &[provider()]),
-        Err(Error::InvalidReaders)
-    ));
-}
-
-#[test]
 fn owned_runtime_uses_one_saved_identity_across_ephemeral_ports() {
     let preset = crate::runtime::ModelPreset::FastPreview;
     let mut live = ProviderConnection {

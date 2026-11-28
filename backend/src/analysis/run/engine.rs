@@ -3,7 +3,7 @@ use super::{RunError, RunResult, RunStore, jobs, model::*, recheck, results, rev
 use crate::{
     analysis::{build_evidence, plan_windows, verify_sources},
     exercise::{ExerciseRevision, ExerciseStore},
-    model::{ExecutionPolicy, ModelSnapshot, ProviderConnection, ScheduledJob, plan_execution},
+    model::{ExecutionPolicy, ModelSnapshot, ProviderConnection},
     recording::list_segments,
     session::Session,
 };
@@ -30,8 +30,6 @@ pub struct ExecuteRun {
 /// Prepare an immutable run for the selected recording identity on a filesystem worker.
 pub async fn create_run(request: CreateRun) -> RunResult<RunSnapshot> {
     tokio::task::spawn_blocking(move || {
-        request.execution.validate()?;
-        request.model.profile.validate()?;
         if !fs::symlink_metadata(&request.session_directory)
             .is_ok_and(|metadata| metadata.file_type().is_dir())
             || !fs::symlink_metadata(request.session_directory.join("recording-complete"))
@@ -39,14 +37,7 @@ pub async fn create_run(request: CreateRun) -> RunResult<RunSnapshot> {
         {
             return Err(RunError::Invalid("Select a completed recording".into()));
         }
-        plan_execution(
-            &[ScheduledJob {
-                id: "scan".into(),
-                profile_id: request.model.profile.id.clone(),
-            }],
-            std::slice::from_ref(&request.model),
-            &request.execution,
-        )?;
+        request.execution.validate_model(&request.model)?;
         let session = Session::load(&request.session_directory.join("events.jsonl"))
             .map_err(|error| RunError::Invalid(error.to_string()))?;
         if session.id != request.expected_session_id {

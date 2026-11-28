@@ -7,14 +7,12 @@ pub enum Error {
         "provider endpoint must be an HTTP(S) base URL without credentials, query, or fragment"
     )]
     InvalidEndpoint,
-    #[error("selected model profile is missing or has a duplicate identifier")]
-    UnknownModel,
     #[error("selected provider connection is missing or has a duplicate identifier")]
     UnknownProvider,
     #[error("model profile belongs to a different provider connection")]
     ProviderMismatch,
-    #[error("a model set must select at least one reader and cannot repeat a reader profile")]
-    InvalidReaders,
+    #[error("the saved local model does not match a known runtime preset")]
+    UnknownLocalModel,
     #[error("model image and optional output-token limits must be positive")]
     InvalidModelLimits,
     #[error("request exceeds the selected model's image or output-token limit")]
@@ -23,8 +21,6 @@ pub enum Error {
     InvalidExecutionPolicy,
     #[error("one selected model exceeds the configured memory budget")]
     ModelExceedsMemoryBudget,
-    #[error("job identifiers must be nonblank and unique")]
-    InvalidJobIdentity,
     #[error("model images must have unique nonblank identifiers and nonempty bytes")]
     InvalidImage,
     #[error(
@@ -53,7 +49,7 @@ pub enum Error {
     InvalidResponse { line: usize, column: usize },
 }
 
-/// Result returned by model configuration, completion, and scheduling operations.
+/// Result returned by model configuration and completion operations.
 pub type Result<T> = std::result::Result<T, Error>;
 
 impl From<rig_core::completion::CompletionError> for Error {
