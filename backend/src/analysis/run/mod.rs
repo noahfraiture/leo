@@ -2,6 +2,7 @@
 mod engine;
 mod error;
 mod examples;
+mod inbox;
 mod jobs;
 mod legacy;
 mod media;
@@ -15,6 +16,7 @@ mod tests;
 
 pub use engine::{CreateRun, ExecuteRun, create_run, execute_run};
 pub use error::{RunError, RunResult};
+pub use inbox::InboxRun;
 pub use legacy::ArchivedRun;
 pub use model::{
     CheckpointDecision, Consolidation, CriterionAssessment, EvidencePolicy, Finding,

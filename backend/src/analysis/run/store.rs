@@ -13,7 +13,7 @@ use std::{
 };
 use uuid::Uuid;
 
-const MAX_JSON_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_JSON_BYTES: u64 = 64 * 1024 * 1024;
 
 /// History tolerates one damaged or older run without hiding other recordings' results.
 #[derive(Debug, Clone, Default)]
@@ -387,7 +387,7 @@ pub fn ensure_directory(path: &Path) -> RunResult<()> {
     require_directory(path)
 }
 
-fn require_directory(path: &Path) -> RunResult<()> {
+pub fn require_directory(path: &Path) -> RunResult<()> {
     if !fs::symlink_metadata(path)?.file_type().is_dir() {
         return Err(RunError::Invalid(
             "Expected a direct analysis directory".into(),

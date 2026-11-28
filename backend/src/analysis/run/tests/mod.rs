@@ -1,3 +1,4 @@
+mod inbox;
 mod references;
 mod review;
 mod support;

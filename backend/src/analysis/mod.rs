@@ -21,7 +21,7 @@ pub use evidence::{
 };
 pub use run::{
     ArchivedRun, CheckpointDecision, Consolidation, CreateRun, CriterionAssessment, EvidencePolicy,
-    ExecuteRun, Finding, HumanCorrection, JobKind, JobOutput, JobRecord, JobState,
+    ExecuteRun, Finding, HumanCorrection, InboxRun, JobKind, JobOutput, JobRecord, JobState,
     Judgment, OperatorReview, ReviewMark, RunCheckpoint, RunError, RunHistory, RunInputs,
     RunResult, RunSnapshot, RunStage, RunStore, SavedResponse, ScanFinding, ScanObservation,
     StudentAssessment, StudentOutcome, create_run, execute_run,
