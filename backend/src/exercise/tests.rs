@@ -367,3 +367,40 @@ fn symlink_uploads_are_rejected() {
         Err(Error::InvalidStorageEntry)
     ));
 }
+
+#[test]
+#[ignore = "Requires local FFmpeg and FFprobe"]
+fn demonstration_import_accepts_common_containers_and_rejects_a_playlist() {
+    let (temporary, store) = store();
+    let draft = ready_draft(&store);
+    for extension in ["mp4", "mov", "mkv", "webm", "avi"] {
+        let source = temporary.path().join(format!("example.{extension}"));
+        assert!(
+            std::process::Command::new("ffmpeg")
+                .args([
+                    "-nostdin",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=blue:size=32x24:rate=5:duration=1",
+                    "-threads",
+                    "1"
+                ])
+                .arg(&source)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let staged = store.import_demonstration(draft.id, &source).unwrap();
+        assert_eq!(staged.video.duration_ms, 1000, "{extension}");
+    }
+
+    let playlist = temporary.path().join("playlist.mp4");
+    fs::write(&playlist, "ffconcat version 1.0\nfile 'example.mp4'\n").unwrap();
+    assert!(matches!(
+        store.import_demonstration(draft.id, &playlist),
+        Err(Error::Invalid(_))
+    ));
+}

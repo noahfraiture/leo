@@ -231,6 +231,32 @@ impl ExerciseStore {
         Ok(asset)
     }
 
+    /// Stage a seekable MP4 for editing. The first save installs it in permanent exercise storage.
+    pub fn import_demonstration(
+        &self,
+        exercise_id: Uuid,
+        source: &Path,
+    ) -> Result<super::StagedDemonstration> {
+        self.load_draft(exercise_id)?;
+        super::demonstration::import(exercise_id, source)
+    }
+
+    /// Locate the verified demonstration used by the editor or a saved exercise revision.
+    pub fn demonstration_path(
+        &self,
+        exercise_id: Uuid,
+        video: &super::DemonstrationVideo,
+    ) -> Result<crate::MediaFile> {
+        let assets = self.directory(exercise_id)?.join("assets");
+        persistence::require_directory(&assets)?;
+        let stored: super::DemonstrationVideo =
+            persistence::read_json(&assets.join(format!("{}.json", video.id)))?;
+        if stored != *video {
+            return Err(Error::ChangedAsset(video.id));
+        }
+        video.verified_path(&assets)
+    }
+
     /// Return verified original bytes for a run snapshot. Missing or altered originals are errors.
     pub fn read_reference(&self, exercise_id: Uuid, asset: &ImageAsset) -> Result<Vec<u8>> {
         let directory = self.directory(exercise_id)?.join("assets");
