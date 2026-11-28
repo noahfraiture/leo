@@ -8,6 +8,7 @@ pub mod exercise;
 pub mod model;
 pub mod profiles;
 pub mod recording;
+pub mod runtime;
 pub mod session;
 pub mod zoom;
 
