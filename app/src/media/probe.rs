@@ -32,7 +32,7 @@ pub fn launch_playback_probe(directory: PathBuf, result: PathBuf) {
     let clip = prepare_playback(&directory, &evidence, &frame.id, 2000, 8000, &cache)
         .expect("playback conversion");
     launch_probe(ProbeInput {
-        path: clip.path.clone(),
+        path: clip.file.path.clone(),
         initial_seek_ms: clip.citation_offset_ms,
         clip: Some(clip),
         result,

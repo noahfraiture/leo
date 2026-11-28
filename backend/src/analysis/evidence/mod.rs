@@ -16,4 +16,4 @@ pub use model::{
     RecordingSource, SentImage,
 };
 pub use plan::{build_evidence, plan_windows};
-pub use playback::{PlaybackClip, prepare_playback};
+pub use playback::{PlaybackClip, PlaybackRecordings, prepare_playback};

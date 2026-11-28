@@ -8,7 +8,7 @@ mod run;
 mod session;
 mod video;
 pub use evidence::gather_evidence_with_budget;
-pub use evidence::{PlaybackClip, prepare_playback};
+pub use evidence::{PlaybackClip, PlaybackRecordings, prepare_playback};
 pub use crate::media::stop_media_processes;
 
 pub use agent::{AnalysisResponse, ChecklistProgress, Observation, OpenAiConfig};
