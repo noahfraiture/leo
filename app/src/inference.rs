@@ -10,7 +10,7 @@ pub struct InferenceActivity {
     pub label: String,
 }
 
-/// Prevents unrelated formatter and analysis tasks from oversubscribing the same model budget.
+/// Coordinates checklist clarification and recording analysis on the same inference budget.
 #[derive(Clone, Copy)]
 pub struct InferenceGate {
     pub active: Signal<Option<InferenceActivity>>,
@@ -47,10 +47,10 @@ pub struct InferenceLease {
 impl Drop for InferenceLease {
     fn drop(&mut self) {
         // Admission is independent of a UI display borrow, so release cannot get lost.
-        if let Ok(owner) = self.gate.owner.try_read() {
-            if owner.get() == Some(self.token) {
-                owner.set(None);
-            }
+        if let Ok(owner) = self.gate.owner.try_read()
+            && owner.get() == Some(self.token)
+        {
+            owner.set(None);
         }
         if let Ok(mut active) = self.gate.active.try_write() {
             if active.as_ref().is_some_and(|a| a.token == self.token) {
@@ -61,10 +61,10 @@ impl Drop for InferenceLease {
             let token = self.token;
             // Dioxus polls a new root task after the current callback releases its display borrow.
             dioxus::dioxus_core::spawn_forever(async move {
-                if let Ok(mut active) = gate.active.try_write() {
-                    if active.as_ref().is_some_and(|a| a.token == token) {
-                        *active = None;
-                    }
+                if let Ok(mut active) = gate.active.try_write()
+                    && active.as_ref().is_some_and(|a| a.token == token)
+                {
+                    *active = None;
                 }
             });
         }

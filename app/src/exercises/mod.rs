@@ -2,7 +2,7 @@
 
 mod checklist;
 mod editor;
-mod formatting;
+mod ambiguity;
 mod preparation;
 mod references;
 mod state;
