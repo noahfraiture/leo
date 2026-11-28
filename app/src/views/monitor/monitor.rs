@@ -1,7 +1,7 @@
 use backend::recording::RecorderStatus;
 use dioxus::prelude::*;
 
-use super::sidebar::Sidebar as RecordingControls;
+use super::recording::RecordingControls;
 use crate::{
     components::CameraFeed,
     operator::OperatorState,

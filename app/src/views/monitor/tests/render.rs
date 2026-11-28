@@ -67,12 +67,45 @@ fn active_monitor_keeps_recording_health_and_analysis_controls_separate() {
         "{html}"
     );
     assert!(
-        html.contains(r#"aria-label="Recorder status: Reconnecting""#),
+        html.contains(r#"aria-label="Salon 2 recorder status: Reconnecting""#),
         "{html}"
     );
     assert!(html.contains("Include in analysis"), "{html}");
-    assert!(!html.contains("Monitoring profile"), "{html}");
     assert_two_stable_previews(&html);
+}
+
+#[test]
+fn transitional_sessions_disable_capture_changes_and_keep_camera_health_visible() {
+    use crate::operator::SessionRunState;
+
+    for (state, headline, action) in [
+        (
+            SessionRunState::Starting {
+                directory: "staging".into(),
+            },
+            "Starting session",
+            "Start session",
+        ),
+        (
+            SessionRunState::Stopping {
+                directory: "session".into(),
+            },
+            "Finalizing session",
+            "Stop session",
+        ),
+    ] {
+        let mut harness = RenderHarness::new();
+        harness.operator_mut().session = state;
+        harness.operator_mut().cameras[0].recorder_status = RecorderStatus::Recording;
+        let html = harness.render(ready_preview());
+        assert!(html.contains(headline), "{html}");
+        assert_button_disabled(&html, action, true);
+        assert!(
+            html.contains("Salon 1 recorder status: Recording"),
+            "{html}"
+        );
+        assert!(!html.contains("Exclude from analysis"), "{html}");
+    }
 }
 
 #[test]
@@ -133,7 +166,7 @@ fn faulted_session_shows_one_recovery_alert() {
 }
 
 #[test]
-fn preview_failure_does_not_disable_recording() {
+fn preview_failure_keeps_recording_health_and_camera_selection_available() {
     let html = RenderHarness::new().render(PreviewState::Unavailable {
         message: "preview bridge did not start".into(),
     });
@@ -141,6 +174,8 @@ fn preview_failure_does_not_disable_recording() {
     assert_button_disabled(&html, "Start session", false);
     assert!(html.contains("Live preview is unavailable"), "{html}");
     assert!(html.contains("preview bridge did not start"), "{html}");
+    assert!(html.contains(r#"aria-label="Select Salon 2""#), "{html}");
+    assert!(html.contains("Salon 2 recorder status: Idle"), "{html}");
     assert_eq!(html.matches("<video").count(), 0, "{html}");
     assert_eq!(html.matches("reader.js").count(), 0, "{html}");
 }
