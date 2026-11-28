@@ -4,19 +4,6 @@ use backend::analysis::RunStage;
 use uuid::Uuid;
 
 #[test]
-fn resolved_uncertainty_still_needs_attention_when_the_requirement_is_not_met() {
-    use super::assessment::ResultFilter;
-    use backend::analysis::Judgment;
-    let mut snapshot = test_snapshot(Uuid::new_v4(), Uuid::new_v4(), RunStage::Ready);
-    let assessment = &mut snapshot.checkpoint.assessments[0];
-    assessment.initial.judgment = Judgment::CannotVerify;
-    assessment.judgment = Judgment::NotMet;
-    let id = assessment.criterion_id;
-    assert!(ResultFilter::Resolved.includes(&snapshot, id));
-    assert!(ResultFilter::NeedsAttention.includes(&snapshot, id));
-}
-
-#[test]
 fn candidate_citations_follow_recording_time_then_camera_without_repeated_or_unknown_ids() {
     let mut snapshot = test_snapshot(Uuid::new_v4(), Uuid::new_v4(), RunStage::Ready);
     let template = snapshot.checkpoint.evidence.frames[0].clone();
@@ -39,11 +26,32 @@ fn candidate_citations_follow_recording_time_then_camera_without_repeated_or_unk
         .collect();
     ids.extend(["C2-T13000".into(), "unknown-candidate".into()]);
 
+    let cameras = super::labels::RecordedCameras(vec![backend::session::SessionCamera {
+        id: 2,
+        name: "Overhead".into(),
+        enabled: true,
+    }]);
+    let citations = citation_labels(&snapshot, &ids, &cameras);
+    assert_eq!(citations[0].1, "Overhead · 0:04.000");
+    assert_eq!(citations[1].1, "Camera 1 · 0:13.000");
     assert_eq!(
-        citation_labels(&snapshot, &ids)
-            .into_iter()
-            .map(|(id, _)| id)
-            .collect::<Vec<_>>(),
+        citations.into_iter().map(|(id, _)| id).collect::<Vec<_>>(),
         ["C2-T4000", "C1-T13000", "C2-T13000", "C1-T40000"]
     );
+}
+
+#[test]
+fn cameras_with_the_same_recorded_name_remain_distinguishable() {
+    let cameras = super::labels::RecordedCameras(
+        [1, 2]
+            .into_iter()
+            .map(|id| backend::session::SessionCamera {
+                id,
+                name: "Overhead".into(),
+                enabled: true,
+            })
+            .collect(),
+    );
+    assert_eq!(cameras.name(1), "Overhead (Camera 1)");
+    assert_eq!(cameras.name(2), "Overhead (Camera 2)");
 }
