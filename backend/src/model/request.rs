@@ -16,7 +16,8 @@ use super::{Error, Result};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum JobRole {
-    ChecklistFormatter,
+    #[serde(alias = "checklistFormatter")]
+    ChecklistClarifier,
     VisualReader,
     VisualReviewer,
 }

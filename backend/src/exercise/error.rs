@@ -28,15 +28,13 @@ pub enum Error {
     NotFound(Uuid),
     #[error("the exercise was changed elsewhere; reload before saving")]
     StaleDraft,
-    #[error("the checklist changed while the proposal was being prepared")]
-    StaleProposal,
     #[error("reference imports support only decoded JPEG and PNG images")]
     UnsupportedImage,
     #[error("reference image exceeds the file-size or decoded-pixel limit")]
     ImageTooLarge,
     #[error("reference image could not be decoded")]
     DecodeImage(#[from] image::ImageError),
-    #[error("reference image {0} is missing, changed, or has inconsistent metadata")]
+    #[error("reference asset {0} is missing, changed, or has inconsistent metadata")]
     ChangedAsset(Uuid),
     #[error("stored content must be a direct regular file or directory")]
     InvalidStorageEntry,

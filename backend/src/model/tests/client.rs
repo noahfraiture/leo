@@ -31,7 +31,7 @@ fn job(role: JobRole) -> StructuredJob {
 #[tokio::test]
 async fn structured_request_keeps_role_schema_and_reports_unknown_usage() {
     let model = MockCompletionModel::text(r#"{"observed":true}"#);
-    let job = job(JobRole::ChecklistFormatter);
+    let job = job(JobRole::ChecklistClarifier);
     let result: Completion<Answer> =
         complete(&model, &job, Duration::from_secs(2), Some(128), None)
             .await
@@ -218,7 +218,7 @@ async fn wire_failure(
 
 async fn wire_contract(transport: Transport) {
     for role in [
-        JobRole::ChecklistFormatter,
+        JobRole::ChecklistClarifier,
         JobRole::VisualReader,
         JobRole::VisualReviewer,
     ] {
@@ -242,7 +242,7 @@ async fn wire_contract(transport: Transport) {
         };
         let client = ModelClient::new(&provider, &profile, Duration::from_secs(5)).unwrap();
         let mut request = job(role);
-        if role != JobRole::ChecklistFormatter {
+        if role != JobRole::ChecklistClarifier {
             request.images.push(StructuredImage {
                 id: "candidate-1".into(),
                 role: ImageRole::Candidate,
@@ -271,7 +271,7 @@ async fn wire_contract(transport: Transport) {
                 assert_eq!(body["reasoning_effort"], "low");
             }
         }
-        if role != JobRole::ChecklistFormatter {
+        if role != JobRole::ChecklistClarifier {
             assert!(json.contains("data:image/jpeg;base64,AQID"));
             assert!(json.contains("candidate-1"));
         }

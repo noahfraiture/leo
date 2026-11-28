@@ -125,7 +125,7 @@ fn provider_library_errors_cannot_bypass_application_log_redaction() {
     )
     .unwrap();
     let request = StructuredJob {
-        role: JobRole::ChecklistFormatter,
+        role: JobRole::ChecklistClarifier,
         instructions: "Return structured JSON.".into(),
         text: "Local log-redaction fixture.".into(),
         images: Vec::new(),
