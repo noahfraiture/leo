@@ -52,9 +52,11 @@ pub fn snapshot(session_id: Uuid, run_id: Uuid, stage: RunStage) -> RunSnapshot 
             format_version: "operator-text-v1".into(),
             criteria: vec![Criterion {
                 id: criterion_id,
+                title: "Place sample".into(),
                 text: "Place the item inside the case.".into(),
             }],
         },
+        demonstration: None,
         references: Vec::new(),
         preparation: Default::default(),
     };
@@ -93,8 +95,9 @@ pub fn snapshot(session_id: Uuid, run_id: Uuid, stage: RunStage) -> RunSnapshot 
             schema_version: 2,
             id: run_id,
             created_utc_ms: 1_786_552_805_000,
-            prompt_version: "fixture-v2".into(),
+            prompt_version: backend::analysis::RunInputs::PROMPT_VERSION.into(),
             exercise,
+            demonstration_sheet_hashes: Default::default(),
             model,
             execution: ExecutionPolicy::default(),
             evidence_policy: EvidencePolicy::default(),

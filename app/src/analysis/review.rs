@@ -1,64 +1,63 @@
-//! Human assessment saves do not replace model progress or other recording selections.
+//! Saves scoped to the recording, run, and finding the instructor reviewed.
 use super::AnalysisContext;
-use backend::analysis::{OperatorReview, RunStore};
+use backend::analysis::{RunSnapshot, RunStore};
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-pub fn mark_reviewed(context: AnalysisContext, session_id: Uuid, run_id: Uuid, criterion_id: Uuid) {
-    let basis = context
-        .state
-        .read()
-        .sessions
-        .get(&session_id)
-        .and_then(|session| session.runs.get(&run_id))
-        .filter(|entry| !entry.snapshot.is_reviewed(criterion_id))
-        .and_then(|entry| entry.snapshot.criterion_basis(criterion_id).ok());
-    let Some(basis) = basis else {
-        return;
-    };
-    save(context, session_id, run_id, move |store| {
-        store
-            .mark_reviewed(run_id, criterion_id, &basis)
-            .map(|snapshot| snapshot.operator_review)
-    });
-}
-
-pub fn save_assessment(context: AnalysisContext, session_id: Uuid, run_id: Uuid) {
-    let submitted = {
+/// Save one complete checkpoint decision before advancing to the next unreviewed item.
+pub fn save_checkpoint(
+    context: AnalysisContext,
+    session_id: Uuid,
+    run_id: Uuid,
+    criterion_id: Uuid,
+    basis: String,
+) {
+    let draft = {
         let page = context.state.read();
-        if page
-            .active
-            .is_some_and(|active| active.session_id == session_id && active.run_id == Some(run_id))
-        {
-            return;
-        }
         page.sessions
             .get(&session_id)
+            .filter(|session| session.selected_run_id == Some(run_id))
             .and_then(|session| session.runs.get(&run_id))
-            .filter(|entry| !entry.assessment_draft_is_saved())
-            .and_then(|entry| {
-                entry
-                    .snapshot
-                    .assessment_basis()
-                    .ok()
-                    .map(|basis| (basis, entry.assessment_draft.clone()))
-            })
+            .filter(|entry| entry.selected_criterion == Some(criterion_id))
+            .and_then(|entry| entry.checkpoint_draft(criterion_id))
+            .filter(|draft| draft.basis == basis)
     };
-    let Some((basis, draft)) = submitted else {
-        return;
+    if let Some(draft) = draft {
+        save(
+            context,
+            session_id,
+            run_id,
+            Some(criterion_id),
+            move |store| store.save_checkpoint_review(run_id, criterion_id, draft.decision, &basis),
+        );
+    }
+}
+
+pub fn save_assessment(context: AnalysisContext, session_id: Uuid, run_id: Uuid, basis: String) {
+    let submitted = {
+        let page = context.state.read();
+        page.sessions
+            .get(&session_id)
+            .filter(|session| session.selected_run_id == Some(run_id))
+            .and_then(|session| session.runs.get(&run_id))
+            .filter(|entry| !entry.assessment_draft_is_saved() && entry.drafts.is_empty())
+            .filter(|entry| entry.snapshot.assessment_edit_basis().ok().as_deref() == Some(&basis))
+            .and_then(|entry| entry.assessment_draft())
+            .filter(|draft| draft.basis == basis)
     };
-    save(context, session_id, run_id, move |store| {
-        store
-            .save_student_assessment(run_id, draft.outcome, draft.note, &basis)
-            .map(|snapshot| snapshot.operator_review)
-    });
+    if let Some(draft) = submitted {
+        save(context, session_id, run_id, None, move |store| {
+            store.save_student_assessment(run_id, draft.outcome, draft.note, &basis)
+        });
+    }
 }
 
 fn save(
     mut context: AnalysisContext,
     session_id: Uuid,
     run_id: Uuid,
-    operation: impl FnOnce(RunStore) -> backend::analysis::RunResult<OperatorReview> + Send + 'static,
+    checkpoint: Option<Uuid>,
+    operation: impl FnOnce(RunStore) -> backend::analysis::RunResult<RunSnapshot> + Send + 'static,
 ) {
     let directory = {
         let mut page = context.state.write();
@@ -68,17 +67,21 @@ fn save(
         let Some(entry) = session.runs.get_mut(&run_id) else {
             return;
         };
-        if entry.review_saving() || !entry.available {
+        if entry.saving_review
+            || !entry.available
+            || session.loading
+            || entry.snapshot.checkpoint.stage != backend::analysis::RunStage::Ready
+        {
             return;
         }
-        entry.assessment_draft.saving = true;
-        entry.assessment_draft.error = None;
+        entry.saving_review = true;
+        entry.review_error = None;
         session.directory.clone()
     };
     dioxus::dioxus_core::spawn_forever(async move {
         let result = tokio::task::spawn_blocking(move || operation(RunStore::new(directory)))
             .await
-            .map_err(|_| "The operator review could not be saved.".to_string())
+            .map_err(|_| "The review could not be saved.".to_string())
             .and_then(|result| result.map_err(|error| error.to_string()));
         let mut page = context.state.write();
         if let Some(entry) = page
@@ -86,13 +89,18 @@ fn save(
             .get_mut(&session_id)
             .and_then(|session| session.runs.get_mut(&run_id))
         {
-            entry.assessment_draft.saving = false;
+            entry.saving_review = false;
             match result {
-                Ok(review) => {
-                    entry.snapshot.operator_review = review;
+                Ok(updated) => {
+                    entry.snapshot.operator_review = updated.operator_review;
                     entry.snapshot_generation = entry.snapshot_generation.wrapping_add(1);
+                    if let Some(criterion_id) = checkpoint {
+                        entry.finish_checkpoint(criterion_id);
+                    } else {
+                        entry.assessment_edit = None;
+                    }
                 }
-                Err(error) => entry.assessment_draft.error = Some(error),
+                Err(error) => entry.review_error = Some(error),
             }
         }
     });

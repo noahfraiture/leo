@@ -1,11 +1,9 @@
-use super::state::{ActiveRun, CorrectionDraft, RunEntry};
+use super::state::{ActiveRun, RunEntry};
 use super::{AnalysisPageState, test_snapshot};
 use backend::analysis::{
     ArchivedRun, HumanCorrection, Judgment, RunHistory, RunStage, StudentAssessment, StudentOutcome,
 };
 use uuid::Uuid;
-
-mod review_admission;
 
 #[test]
 fn loaded_assessment_editor_uses_only_the_current_saved_decision() {
@@ -32,7 +30,7 @@ fn loaded_assessment_editor_uses_only_the_current_saved_decision() {
         let entry = RunEntry::new(snapshot);
         let current = stage == RunStage::Ready && !changed_result;
         assert_eq!(
-            entry.assessment_draft.outcome,
+            entry.assessment_draft().unwrap().outcome,
             if current {
                 StudentOutcome::Pass
             } else {
@@ -40,7 +38,7 @@ fn loaded_assessment_editor_uses_only_the_current_saved_decision() {
             }
         );
         assert_eq!(
-            entry.assessment_draft.note,
+            entry.assessment_draft().unwrap().note,
             if current {
                 "Completed the exercise independently."
             } else {
@@ -53,112 +51,98 @@ fn loaded_assessment_editor_uses_only_the_current_saved_decision() {
 }
 
 #[test]
-fn refreshing_a_run_preserves_the_newer_unsaved_assessment() {
-    let session_id = Uuid::new_v4();
-    let run_id = Uuid::new_v4();
-    let snapshot = test_snapshot(session_id, run_id, RunStage::Ready);
+fn history_refresh_updates_a_pristine_overall_assessment() {
+    let session = Uuid::new_v4();
+    let run = Uuid::new_v4();
+    let mut snapshot = test_snapshot(session, run, RunStage::Ready);
     let mut page = AnalysisPageState::default();
     page.apply_snapshot(snapshot.clone());
-    let draft = &mut page
-        .sessions
-        .get_mut(&session_id)
+    let basis = snapshot.assessment_basis().unwrap();
+    snapshot
+        .operator_review
+        .assessments
+        .push(StudentAssessment {
+            outcome: StudentOutcome::Pass,
+            note: "Reviewed independently.".into(),
+            basis,
+            created_utc_ms: 5,
+        });
+    page.apply_history_snapshot(snapshot, Some(0));
+    let entry = &page.sessions[&session].runs[&run];
+    let displayed = entry.assessment_draft().unwrap();
+    assert_eq!(displayed.outcome, StudentOutcome::Pass);
+    assert_eq!(displayed.note, "Reviewed independently.");
+    assert!(entry.assessment_draft_is_saved());
+}
+
+#[test]
+fn refresh_preserves_an_unsaved_overall_edit_with_its_original_version() {
+    let session = Uuid::new_v4();
+    let run = Uuid::new_v4();
+    let mut snapshot = test_snapshot(session, run, RunStage::Ready);
+    let original = snapshot.assessment_edit_basis().unwrap();
+    let mut page = AnalysisPageState::default();
+    page.apply_snapshot(snapshot.clone());
+    page.sessions
+        .get_mut(&session)
         .unwrap()
         .runs
-        .get_mut(&run_id)
+        .get_mut(&run)
         .unwrap()
-        .assessment_draft;
-    draft.outcome = StudentOutcome::NeedsPractice;
-    draft.note = "My newer unsaved assessment".into();
+        .edit_assessment(&original, |draft| draft.note = "Unsaved comment".into());
 
-    page.apply_snapshot(snapshot.clone());
-    let generation = page.sessions[&session_id].runs[&run_id].snapshot_generation;
-    page.apply_history_snapshot(snapshot, Some(generation));
-
-    let draft = &page.sessions[&session_id].runs[&run_id].assessment_draft;
-    assert_eq!(draft.outcome, StudentOutcome::NeedsPractice);
-    assert_eq!(draft.note, "My newer unsaved assessment");
-}
-
-#[test]
-fn unchanged_assessment_matches_the_saved_outcome_and_exact_note() {
-    let snapshot = test_snapshot(Uuid::new_v4(), Uuid::new_v4(), RunStage::Ready);
-    let mut entry = RunEntry::new(snapshot);
-    entry.assessment_draft.note = "Operator review".into();
-    assert!(!entry.assessment_draft_is_saved());
-    entry
-        .snapshot
+    snapshot
         .operator_review
         .assessments
         .push(StudentAssessment {
-            outcome: entry.assessment_draft.outcome,
-            note: entry.assessment_draft.note.clone(),
-            basis: entry.snapshot.assessment_basis().unwrap(),
-            created_utc_ms: 1000,
+            outcome: StudentOutcome::Pass,
+            note: "Saved from another window.".into(),
+            basis: snapshot.assessment_basis().unwrap(),
+            created_utc_ms: 5,
         });
-    assert!(entry.assessment_draft_is_saved());
-
-    entry.assessment_draft.note.push(' ');
-    assert!(!entry.assessment_draft_is_saved());
-    entry.assessment_draft.note.pop();
-    entry.assessment_draft.outcome = StudentOutcome::Pass;
-    assert!(!entry.assessment_draft_is_saved());
-    entry.assessment_draft.outcome = StudentOutcome::NeedsEvidence;
-    assert!(entry.assessment_draft_is_saved());
+    page.apply_history_snapshot(snapshot, Some(0));
+    let entry = page
+        .sessions
+        .get_mut(&session)
+        .unwrap()
+        .runs
+        .get_mut(&run)
+        .unwrap();
+    entry.edit_assessment(&original, |draft| draft.note.clear());
+    let displayed = entry.assessment_draft().unwrap();
+    assert_ne!(
+        displayed.basis,
+        entry.snapshot.assessment_edit_basis().unwrap()
+    );
+    assert_eq!(displayed.basis, original);
+    assert_eq!(displayed.note, "Unsaved comment");
+    entry.assessment_edit = None;
+    assert_eq!(
+        entry.assessment_draft().unwrap().note,
+        "Saved from another window."
+    );
 }
 
 #[test]
-fn changed_results_allow_a_new_assessment_with_the_same_content() {
-    let snapshot = test_snapshot(Uuid::new_v4(), Uuid::new_v4(), RunStage::Ready);
-    let mut entry = RunEntry::new(snapshot);
-    entry.assessment_draft.note = "Operator review".into();
-    entry
-        .snapshot
+fn reverting_the_edited_note_restores_a_clean_editor() {
+    let mut snapshot = test_snapshot(Uuid::new_v4(), Uuid::new_v4(), RunStage::Ready);
+    snapshot
         .operator_review
         .assessments
         .push(StudentAssessment {
-            outcome: entry.assessment_draft.outcome,
-            note: entry.assessment_draft.note.clone(),
-            basis: entry.snapshot.assessment_basis().unwrap(),
-            created_utc_ms: 1000,
+            outcome: StudentOutcome::Pass,
+            note: "Original note".into(),
+            basis: snapshot.assessment_basis().unwrap(),
+            created_utc_ms: 5,
         });
-    entry.snapshot.checkpoint.assessments[0].reason = "A revised finding".into();
-
+    let basis = snapshot.assessment_edit_basis().unwrap();
+    let mut entry = RunEntry::new(snapshot);
+    entry.edit_assessment(&basis, |draft| draft.note.push(' '));
     assert!(!entry.assessment_draft_is_saved());
-    assert_eq!(entry.snapshot.operator_review.assessments.len(), 1);
-}
-
-#[test]
-fn saved_correction_reason_rejects_old_input_and_accepts_new_edits() {
-    let mut draft = CorrectionDraft::default();
-    let previous_edit_id = draft.reason_edit_id;
-    draft.set_reason(previous_edit_id, "Saved operator reason".into());
-    draft.saving = true;
-    let submitted = draft.clone();
-    draft.finish_save(&submitted);
-    assert!(draft.reason.is_empty());
-    assert!(!draft.saving);
-
-    let current_edit_id = draft.reason_edit_id;
-    assert_ne!(current_edit_id, previous_edit_id);
-    draft.set_reason(previous_edit_id, "Late input from the saved field".into());
-    assert!(draft.reason.is_empty());
-    draft.set_reason(current_edit_id, "Next operator reason".into());
-    assert_eq!(draft.reason, "Next operator reason");
-}
-
-#[test]
-fn correction_save_completion_preserves_newer_reason_and_its_field_identity() {
-    let mut draft = CorrectionDraft::default();
-    let edit_id = draft.reason_edit_id;
-    draft.set_reason(edit_id, "Submitted reason".into());
-    draft.saving = true;
-    let submitted = draft.clone();
-    draft.set_reason(edit_id, "Newer operator reason".into());
-    draft.finish_save(&submitted);
-
-    assert_eq!(draft.reason, "Newer operator reason");
-    assert_eq!(draft.reason_edit_id, edit_id);
-    assert!(!draft.saving);
+    entry.edit_assessment(&basis, |draft| {
+        draft.note.pop();
+    });
+    assert!(entry.assessment_draft_is_saved());
 }
 
 #[test]
@@ -239,8 +223,12 @@ fn surviving_recording_copy_reloads_history_and_preserves_unsaved_review() {
     session.directory = "/original".into();
     session.loaded = true;
     session.selected_run_id = Some(run_id);
-    page.edit_correction(session_id, run_id, criterion_id, |draft| {
-        draft.reason = "Unsaved review".into()
+    let basis = page.sessions[&session_id].runs[&run_id]
+        .snapshot
+        .criterion_basis(criterion_id)
+        .unwrap();
+    page.edit_checkpoint(session_id, run_id, criterion_id, &basis, |draft| {
+        draft.comment = "Unsaved review".into()
     });
 
     let (id, generations) = page
@@ -266,7 +254,7 @@ fn surviving_recording_copy_reloads_history_and_preserves_unsaved_review() {
     assert!(session.runs[&run_id].available);
     assert_eq!(session.selected_run_id, Some(run_id));
     assert_eq!(
-        session.runs[&run_id].corrections[&criterion_id].reason,
+        session.runs[&run_id].drafts[&criterion_id].decision.comment,
         "Unsaved review"
     );
 }
@@ -291,6 +279,7 @@ fn surviving_copy_does_not_inherit_reviews_saved_only_in_the_original_folder() {
         .operator_review
         .marks
         .push(backend::analysis::ReviewMark {
+            decision: None,
             criterion_id: original.inputs.exercise.checklist.criteria[0].id,
             basis: original
                 .criterion_basis(original.inputs.exercise.checklist.criteria[0].id)
@@ -382,12 +371,7 @@ fn history_keeps_its_folder_while_operator_review_is_saving() {
     let session = page.sessions.get_mut(&session_id).unwrap();
     session.directory = "/original".into();
     session.loaded = true;
-    session
-        .runs
-        .get_mut(&run_id)
-        .unwrap()
-        .assessment_draft
-        .saving = true;
+    session.runs.get_mut(&run_id).unwrap().saving_review = true;
 
     assert!(
         page.begin_history_load(session_id, "/backup".into(), false)
@@ -404,12 +388,40 @@ fn history_keeps_its_folder_while_operator_review_is_saving() {
         .runs
         .get_mut(&run_id)
         .unwrap()
-        .assessment_draft
-        .saving = false;
+        .saving_review = false;
     assert!(
         page.begin_history_load(session_id, "/backup".into(), false)
             .is_some()
     );
+}
+
+#[test]
+fn refreshing_an_open_new_analysis_form_keeps_it_selected() {
+    let session_id = Uuid::new_v4();
+    let run_id = Uuid::new_v4();
+    let snapshot = test_snapshot(session_id, run_id, RunStage::Ready);
+    let mut page = AnalysisPageState::default();
+    page.apply_history(
+        session_id,
+        Ok(RunHistory {
+            runs: vec![snapshot.clone()],
+            archived: vec![],
+        }),
+        &Default::default(),
+    );
+    let session = page.sessions.get_mut(&session_id).unwrap();
+    assert_eq!(session.selected_run_id, Some(run_id));
+    session.selected_run_id = None;
+    let generations = [(run_id, session.runs[&run_id].snapshot_generation)].into();
+    page.apply_history(
+        session_id,
+        Ok(RunHistory {
+            runs: vec![snapshot],
+            archived: vec![],
+        }),
+        &generations,
+    );
+    assert_eq!(page.sessions[&session_id].selected_run_id, None);
 }
 
 #[test]
@@ -421,8 +433,12 @@ fn unreadable_history_hides_the_cached_run_but_preserves_unsaved_review() {
     let mut page = AnalysisPageState::default();
     page.apply_snapshot(original.clone());
     page.sessions.get_mut(&session_id).unwrap().selected_run_id = Some(run_id);
-    page.edit_correction(session_id, run_id, criterion_id, |draft| {
-        draft.reason = "An unsaved review note".into();
+    let basis = page.sessions[&session_id].runs[&run_id]
+        .snapshot
+        .criterion_basis(criterion_id)
+        .unwrap();
+    page.edit_checkpoint(session_id, run_id, criterion_id, &basis, |draft| {
+        draft.comment = "An unsaved review note".into();
     });
     let generation = page.sessions[&session_id].runs[&run_id].snapshot_generation;
     let generations = [(run_id, generation)].into();
@@ -446,7 +462,7 @@ fn unreadable_history_hides_the_cached_run_but_preserves_unsaved_review() {
     assert_eq!(session.selected_run_id, None);
     assert_eq!(session.archived, vec![archived]);
     assert_eq!(
-        session.runs[&run_id].corrections[&criterion_id].reason,
+        session.runs[&run_id].drafts[&criterion_id].decision.comment,
         "An unsaved review note"
     );
 
@@ -461,7 +477,9 @@ fn unreadable_history_hides_the_cached_run_but_preserves_unsaved_review() {
     assert!(page.sessions[&session_id].runs[&run_id].available);
     assert_eq!(page.sessions[&session_id].selected_run_id, Some(run_id));
     assert_eq!(
-        page.sessions[&session_id].runs[&run_id].corrections[&criterion_id].reason,
+        page.sessions[&session_id].runs[&run_id].drafts[&criterion_id]
+            .decision
+            .comment,
         "An unsaved review note"
     );
 }
@@ -512,18 +530,24 @@ fn progress_for_another_run_preserves_selection_and_correction_draft() {
     let session_id = Uuid::new_v4();
     let selected = Uuid::new_v4();
     let other = Uuid::new_v4();
-    let first = test_snapshot(session_id, selected, RunStage::Scanning);
+    let first = test_snapshot(session_id, selected, RunStage::Ready);
     let criterion = first.inputs.exercise.checklist.criteria[0].id;
     let mut page = AnalysisPageState::default();
     page.apply_snapshot(first);
     page.sessions.get_mut(&session_id).unwrap().selected_run_id = Some(selected);
-    page.edit_correction(session_id, selected, criterion, |draft| {
-        draft.reason = "My unsaved note".into()
+    let basis = page.sessions[&session_id].runs[&selected]
+        .snapshot
+        .criterion_basis(criterion)
+        .unwrap();
+    page.edit_checkpoint(session_id, selected, criterion, &basis, |draft| {
+        draft.comment = "My unsaved note".into()
     });
     page.apply_snapshot(test_snapshot(session_id, other, RunStage::Ready));
     assert_eq!(page.sessions[&session_id].selected_run_id, Some(selected));
     assert_eq!(
-        page.sessions[&session_id].runs[&selected].corrections[&criterion].reason,
+        page.sessions[&session_id].runs[&selected].drafts[&criterion]
+            .decision
+            .comment,
         "My unsaved note"
     );
 }
@@ -554,32 +578,4 @@ fn execution_snapshot_cannot_remove_a_concurrently_saved_human_correction() {
             .corrections,
         vec![correction]
     );
-}
-
-#[test]
-fn correction_save_updates_human_history_without_replacing_finished_processing() {
-    let session_id = Uuid::new_v4();
-    let run_id = Uuid::new_v4();
-    let run = test_snapshot(session_id, run_id, RunStage::Ready);
-    let criterion_id = run.inputs.exercise.checklist.criteria[0].id;
-    let model_assessments = run.checkpoint.assessments.clone();
-    let correction = HumanCorrection {
-        id: Uuid::new_v4(),
-        criterion_id,
-        judgment: Judgment::Met,
-        reason: "Observed the completion in the footage.".into(),
-        evidence_ids: vec!["candidate-1".into()],
-        uses_outside_information: false,
-        created_utc_ms: 1,
-        supersedes: None,
-    };
-    let mut page = AnalysisPageState::default();
-    page.apply_snapshot(run.clone());
-    let generation = page.sessions[&session_id].runs[&run_id].snapshot_generation;
-    page.apply_corrections(session_id, run_id, vec![correction.clone()]);
-    page.apply_history_snapshot(run, Some(generation));
-    let updated = &page.sessions[&session_id].runs[&run_id].snapshot;
-    assert_eq!(updated.checkpoint.stage, RunStage::Ready);
-    assert_eq!(updated.checkpoint.assessments, model_assessments);
-    assert_eq!(updated.corrections, vec![correction]);
 }

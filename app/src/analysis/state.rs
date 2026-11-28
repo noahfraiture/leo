@@ -1,6 +1,6 @@
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
-use backend::analysis::{HumanCorrection, Judgment, PlaybackClip, RunHistory, RunSnapshot};
+use backend::analysis::{CheckpointDecision, RunHistory, RunSnapshot};
 use dioxus::prelude::*;
 use uuid::Uuid;
 
@@ -14,69 +14,15 @@ pub struct AnalysisContext {
 pub enum AnalysisTab {
     #[default]
     Configure,
+    Recordings,
     Evaluate,
 }
 
-/// Editable correction, separate from the model's original assessment.
-#[derive(Clone)]
-pub struct CorrectionDraft {
-    pub judgment: Judgment,
-    pub reason: String,
-    /// Changes when a successful save consumes the reason; absent before the first reset.
-    pub reason_edit_id: Option<Uuid>,
-    pub evidence_ids: Vec<String>,
-    pub outside_information: bool,
-    pub saving: bool,
-    pub error: Option<String>,
-}
-impl Default for CorrectionDraft {
-    fn default() -> Self {
-        Self {
-            judgment: Judgment::CannotVerify,
-            reason: String::new(),
-            reason_edit_id: None,
-            evidence_ids: Vec::new(),
-            outside_information: false,
-            saving: false,
-            error: None,
-        }
-    }
-}
-
-impl CorrectionDraft {
-    /// Reject input from a reason field replaced after its contents were saved.
-    pub fn set_reason(&mut self, edit_id: Option<Uuid>, reason: String) {
-        if self.reason_edit_id == edit_id {
-            self.reason = reason;
-            self.error = None;
-        }
-    }
-
-    /// Clear a saved reason only when the operator has not changed the submitted draft.
-    pub fn finish_save(&mut self, submitted: &Self) {
-        if self.reason == submitted.reason
-            && self.judgment == submitted.judgment
-            && self.evidence_ids == submitted.evidence_ids
-            && self.outside_information == submitted.outside_information
-        {
-            self.reason.clear();
-            self.reason_edit_id = Some(Uuid::new_v4());
-        }
-        self.saving = false;
-    }
-}
-
-/// Current playable citation and its request token, preventing a slow old clip from replacing a new one.
-#[derive(Clone, Default)]
-pub struct PlaybackState {
-    pub frame_id: Option<String>,
-    pub request_id: Option<Uuid>,
-    pub clip: Option<PlaybackClip>,
-    pub url: Option<String>,
-    pub before_ms: u64,
-    pub after_ms: u64,
-    pub loading: bool,
-    pub error: Option<String>,
+/// Unsaved input is tied to the version the instructor actually inspected.
+#[derive(Clone, PartialEq)]
+pub struct CheckpointDraft {
+    pub basis: String,
+    pub decision: CheckpointDecision,
 }
 
 /// The saved run plus navigation and correction state that survive progress callbacks.
@@ -89,29 +35,66 @@ pub struct RunEntry {
     /// Progress generation captured before reading history on a worker.
     pub snapshot_generation: u64,
     pub selected_criterion: Option<Uuid>,
-    pub playback: PlaybackState,
-    pub reference_previews: BTreeMap<Uuid, String>,
-    pub references_loading: bool,
-    pub reference_error: Option<String>,
-    pub corrections: BTreeMap<Uuid, CorrectionDraft>,
-    pub assessment_draft: AssessmentDraft,
+    /// Identifies explicit seeks, including a second click on the same timestamp.
+    pub playback_seek: Option<(Uuid, u64)>,
+    pub references: super::references::ReferenceMedia,
+    pub drafts: BTreeMap<Uuid, CheckpointDraft>,
+    pub attention_only: bool,
+    pub saving_review: bool,
+    pub review_error: Option<String>,
+    pub assessment_edit: Option<AssessmentDraft>,
 }
 impl RunEntry {
-    /// Human corrections and review decisions share one run-local storage writer.
-    pub fn review_saving(&self) -> bool {
-        self.assessment_draft.saving || self.corrections.values().any(|draft| draft.saving)
+    /// Keep the original draft basis across navigation, including a refresh that changed the finding.
+    pub fn checkpoint_draft(&self, id: Uuid) -> Option<CheckpointDraft> {
+        if let Some(draft) = self.drafts.get(&id) {
+            return Some(draft.clone());
+        }
+        Some(CheckpointDraft {
+            basis: self.snapshot.criterion_basis(id).ok()?,
+            decision: self.snapshot.checkpoint_decision(id)?,
+        })
+    }
+
+    pub fn needs_attention(&self, id: Uuid) -> bool {
+        self.snapshot
+            .checkpoint_decision(id)
+            .is_some_and(|decision| decision.judgment != backend::analysis::Judgment::Met)
+    }
+
+    /// Advance only if the instructor is still looking at the checkpoint that finished saving.
+    pub fn finish_checkpoint(&mut self, id: Uuid) {
+        self.drafts.remove(&id);
+        if self.selected_criterion != Some(id) {
+            return;
+        }
+        let criteria = &self.snapshot.inputs.exercise.checklist.criteria;
+        let next = |only_attention: bool| {
+            let offset = criteria
+                .iter()
+                .position(|c| c.id == id)
+                .map_or(0, |i| i + 1);
+            criteria
+                .iter()
+                .cycle()
+                .skip(offset)
+                .take(criteria.len())
+                .find(|c| {
+                    !self.snapshot.is_reviewed(c.id)
+                        && (!only_attention || self.needs_attention(c.id))
+                })
+                .map(|c| c.id)
+        };
+        let filtered = next(self.attention_only);
+        let remaining = filtered.or_else(|| next(false));
+        if filtered.is_none() {
+            self.attention_only = false;
+        }
+        self.selected_criterion = remaining.or(Some(id));
     }
 
     /// Restore a current saved decision when first opening a run; later updates retain its draft.
     pub fn new(snapshot: RunSnapshot) -> Self {
-        let assessment_draft = snapshot
-            .current_student_assessment()
-            .map(|saved| AssessmentDraft {
-                outcome: saved.outcome,
-                note: saved.note.clone(),
-                ..Default::default()
-            })
-            .unwrap_or_default();
         Self {
             selected_criterion: snapshot
                 .inputs
@@ -123,49 +106,69 @@ impl RunEntry {
             snapshot,
             available: true,
             snapshot_generation: 0,
-            playback: PlaybackState::default(),
-            reference_previews: BTreeMap::new(),
-            references_loading: false,
-            reference_error: None,
-            corrections: BTreeMap::new(),
-            assessment_draft,
+            playback_seek: None,
+            references: Default::default(),
+            drafts: BTreeMap::new(),
+            attention_only: false,
+            saving_review: false,
+            review_error: None,
+            assessment_edit: None,
         }
     }
 
-    /// An unchanged decision is already saved only while its reviewed results are current.
+    /// A clean editor follows the current saved assessment. A pending edit keeps its original basis.
+    pub fn assessment_draft(&self) -> Option<AssessmentDraft> {
+        if let Some(draft) = &self.assessment_edit {
+            return Some(draft.clone());
+        }
+        let saved = self.snapshot.current_student_assessment();
+        Some(AssessmentDraft {
+            basis: self.snapshot.assessment_edit_basis().ok()?,
+            outcome: saved.map_or(backend::analysis::StudentOutcome::NeedsEvidence, |s| {
+                s.outcome
+            }),
+            note: saved.map(|s| s.note.clone()).unwrap_or_default(),
+        })
+    }
+
+    pub fn edit_assessment(&mut self, basis: &str, update: impl FnOnce(&mut AssessmentDraft)) {
+        if self.saving_review
+            || self.snapshot.assessment_edit_basis().ok().as_deref() != Some(basis)
+        {
+            return;
+        }
+        if let Some(mut draft) = self.assessment_draft()
+            && draft.basis == basis
+        {
+            update(&mut draft);
+            let saved = self.snapshot.current_student_assessment();
+            let unchanged = saved.map_or(
+                draft.outcome == backend::analysis::StudentOutcome::NeedsEvidence
+                    && draft.note.is_empty(),
+                |s| s.outcome == draft.outcome && s.note == draft.note,
+            );
+            self.assessment_edit = (!unchanged).then_some(draft);
+        }
+    }
+
     pub fn assessment_draft_is_saved(&self) -> bool {
-        self.snapshot
-            .current_student_assessment()
-            .is_some_and(|saved| {
-                saved.outcome == self.assessment_draft.outcome
-                    && saved.note == self.assessment_draft.note
-            })
+        self.assessment_edit.is_none() && self.snapshot.current_student_assessment().is_some()
     }
 }
 
-/// Unsaved overall assessment belongs to one run and never carries into the next student.
+/// Unsaved overall assessment belongs to the run and decision version originally displayed.
 #[derive(Clone)]
 pub struct AssessmentDraft {
+    pub basis: String,
     pub outcome: backend::analysis::StudentOutcome,
     pub note: String,
-    pub saving: bool,
-    pub error: Option<String>,
-}
-impl Default for AssessmentDraft {
-    fn default() -> Self {
-        Self {
-            outcome: backend::analysis::StudentOutcome::NeedsEvidence,
-            note: String::new(),
-            saving: false,
-            error: None,
-        }
-    }
 }
 
 /// One recording's independent run history. Loading another recording does not change this selection.
 #[derive(Default)]
 pub struct SessionAnalyses {
     pub directory: PathBuf,
+    pub recordings: Arc<backend::analysis::PlaybackRecordings>,
     pub runs: BTreeMap<Uuid, RunEntry>,
     pub archived: Vec<backend::analysis::ArchivedRun>,
     pub selected_run_id: Option<Uuid>,
@@ -190,11 +193,22 @@ pub struct AnalysisPageState {
     pub tab: AnalysisTab,
     pub sessions: BTreeMap<Uuid, SessionAnalyses>,
     pub active: Option<ActiveRun>,
+    pub exercise_id: Option<Uuid>,
     pub model_profile_id: Option<String>,
-    pub reference_images: bool,
-    pub automatic_recheck: bool,
 }
 impl AnalysisPageState {
+    /// Route UI input only to the available run for which the control was rendered.
+    pub fn selected_run_mut(&mut self, session_id: Uuid, expected: Uuid) -> Option<&mut RunEntry> {
+        let session = self.sessions.get_mut(&session_id)?;
+        if session.selected_run_id != Some(expected) {
+            return None;
+        }
+        session
+            .runs
+            .get_mut(&expected)
+            .filter(|entry| entry.available)
+    }
+
     /// Keep a recording bound to its current folder while model or review writes still own it.
     pub fn session_work_in_progress(&self, session_id: Uuid) -> bool {
         self.active
@@ -202,7 +216,7 @@ impl AnalysisPageState {
             || self
                 .sessions
                 .get(&session_id)
-                .is_some_and(|session| session.runs.values().any(RunEntry::review_saving))
+                .is_some_and(|session| session.runs.values().any(|entry| entry.saving_review))
     }
 
     /// Claim a history read, invalidating old folder results while preserving unsaved drafts.
@@ -221,14 +235,13 @@ impl AnalysisPageState {
             return None;
         }
         if changed_directory {
+            session.recordings = Arc::default();
             session.loaded = false;
             session.archived.clear();
             for entry in session.runs.values_mut() {
                 entry.available = false;
-                entry.playback = PlaybackState::default();
-                entry.reference_previews.clear();
-                entry.references_loading = false;
-                entry.reference_error = None;
+                entry.playback_seek = None;
+                entry.references = Default::default();
             }
         }
         let id = Uuid::new_v4();
@@ -277,6 +290,12 @@ impl AnalysisPageState {
         history
             .runs
             .retain(|run| run.inputs.initial_evidence.session_id == session_id);
+        // A refresh must keep an explicitly opened New analysis form above existing history.
+        let new_analysis_open = self.sessions.get(&session_id).is_some_and(|session| {
+            session.loaded
+                && session.selected_run_id.is_none()
+                && session.runs.values().any(|entry| entry.available)
+        });
         let discovered = history
             .runs
             .iter()
@@ -299,9 +318,10 @@ impl AnalysisPageState {
                 entry.available = false;
             }
         }
-        if session
-            .selected_run_id
-            .is_none_or(|id| session.runs.get(&id).is_none_or(|entry| !entry.available))
+        if !new_analysis_open
+            && session
+                .selected_run_id
+                .is_none_or(|id| session.runs.get(&id).is_none_or(|entry| !entry.available))
         {
             session.selected_run_id = session
                 .runs
@@ -347,55 +367,39 @@ impl AnalysisPageState {
             } else {
                 session.runs.insert(run_id, RunEntry::new(snapshot));
             }
-        } else {
-            self.apply_corrections(session_id, run_id, snapshot.corrections);
         }
     }
 
-    /// A correction save refreshes only human history, so it cannot roll back active run progress.
-    pub fn apply_corrections(
-        &mut self,
-        session_id: Uuid,
-        run_id: Uuid,
-        corrections: Vec<HumanCorrection>,
-    ) {
-        if let Some(entry) = self
-            .sessions
-            .get_mut(&session_id)
-            .and_then(|session| session.runs.get_mut(&run_id))
-        {
-            for correction in corrections {
-                if !entry
-                    .snapshot
-                    .corrections
-                    .iter()
-                    .any(|item| item.id == correction.id)
-                {
-                    entry.snapshot.corrections.push(correction);
-                    entry.snapshot_generation = entry.snapshot_generation.wrapping_add(1);
-                }
-            }
-        }
-    }
-
-    /// Edit one criterion's human review draft without changing its saved machine assessment.
-    pub fn edit_correction(
+    /// Queued input events only apply to their original checkpoint and review version.
+    pub fn edit_checkpoint(
         &mut self,
         session_id: Uuid,
         run_id: Uuid,
         criterion_id: Uuid,
-        update: impl FnOnce(&mut CorrectionDraft),
+        basis: &str,
+        update: impl FnOnce(&mut CheckpointDecision),
     ) {
-        if let Some(entry) = self
-            .sessions
-            .get_mut(&session_id)
-            .and_then(|session| session.runs.get_mut(&run_id))
+        let Some(entry) = self
+            .selected_run_mut(session_id, run_id)
+            .filter(|entry| !entry.saving_review && entry.selected_criterion == Some(criterion_id))
+        else {
+            return;
+        };
+        if let Some(mut draft) = entry.checkpoint_draft(criterion_id)
+            && draft.basis == basis
         {
-            let draft = entry.corrections.entry(criterion_id).or_default();
-            update(draft);
-            draft.error = None;
+            update(&mut draft.decision);
+            if entry.snapshot.checkpoint_decision(criterion_id).as_ref() == Some(&draft.decision)
+                && entry.snapshot.criterion_basis(criterion_id).as_deref().ok() == Some(basis)
+            {
+                entry.drafts.remove(&criterion_id);
+            } else {
+                entry.drafts.insert(criterion_id, draft);
+            }
+            entry.review_error = None;
         }
     }
+
     /// Merge a durable callback by its own identity, preserving review selections and manual edits.
     pub fn apply_snapshot(&mut self, snapshot: RunSnapshot) {
         let session_id = snapshot.inputs.initial_evidence.session_id;
