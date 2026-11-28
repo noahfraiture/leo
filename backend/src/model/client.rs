@@ -4,7 +4,7 @@ use rig_core::{
     client::CompletionClient,
     completion::{AssistantContent, CompletionModel},
     providers::openai,
-    schemars::JsonSchema,
+    schemars::{JsonSchema, Schema, schema_for},
 };
 use serde::de::DeserializeOwned;
 
@@ -128,6 +128,15 @@ impl ModelClient {
         &self,
         job: &StructuredJob,
     ) -> Result<Completion<T>> {
+        self.complete_with_schema(job, schema_for!(T)).await
+    }
+
+    /// Accepts a request-specific refinement of the response type's schema.
+    pub async fn complete_with_schema<T: DeserializeOwned>(
+        &self,
+        job: &StructuredJob,
+        schema: Schema,
+    ) -> Result<Completion<T>> {
         if job.images.len() > self.image_limit
             || matches!((job.max_output_tokens, self.max_output_tokens), (Some(requested), Some(limit)) if requested > limit)
         {
@@ -142,6 +151,7 @@ impl ModelClient {
                     self.timeout,
                     token_limit,
                     self.additional_parameters.clone(),
+                    schema,
                 )
                 .await
             }
@@ -152,6 +162,7 @@ impl ModelClient {
                     self.timeout,
                     token_limit,
                     self.additional_parameters.clone(),
+                    schema,
                 )
                 .await
             }
@@ -159,12 +170,13 @@ impl ModelClient {
     }
 }
 
-async fn complete<M: CompletionModel, T: DeserializeOwned + JsonSchema>(
+async fn complete<M: CompletionModel, T: DeserializeOwned>(
     model: &M,
     job: &StructuredJob,
     timeout: Duration,
     token_limit: Option<u64>,
     additional_parameters: Option<serde_json::Value>,
+    schema: Schema,
 ) -> Result<Completion<T>>
 where
     M::Response: CompletionStatus,
@@ -172,7 +184,7 @@ where
     let mut request = model
         .completion_request(job.message()?)
         .preamble(job.instructions.clone())
-        .output_schema(rig_core::schemars::schema_for!(T));
+        .output_schema(schema);
     if let Some(limit) = token_limit {
         request = request.max_tokens(limit);
     }

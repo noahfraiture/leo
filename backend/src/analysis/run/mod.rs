@@ -10,6 +10,7 @@ mod model;
 mod recheck;
 mod results;
 mod review;
+mod schema;
 mod store;
 #[cfg(test)]
 mod tests;

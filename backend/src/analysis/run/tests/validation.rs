@@ -1,4 +1,4 @@
-use super::super::{jobs, results};
+use super::super::{jobs, results, schema};
 use super::*;
 use crate::analysis::SentImage;
 use crate::model::Completion;
@@ -218,6 +218,73 @@ fn scan_response(snapshot: &RunSnapshot) -> SavedResponse {
             }],
         })),
     }
+}
+
+#[test]
+fn local_scan_requests_allow_sparse_observations_and_require_window_evidence() {
+    use serde_json::json;
+    let fixture = Fixture::new("http://127.0.0.1:1/v1");
+    let mut snapshot = fixture.snapshot();
+    snapshot.inputs.model = crate::runtime::ModelPreset::FastPreview.snapshot();
+    let job = &snapshot.checkpoint.jobs[0];
+    let schema = schema::for_job(&snapshot, job).unwrap();
+    let observations = &schema.as_value()["properties"]["observations"];
+    let observation = &observations["items"]["properties"];
+    let criteria = &snapshot.inputs.exercise.checklist.criteria;
+
+    assert_eq!(observations["minItems"].as_u64().unwrap_or(0), 0);
+    assert_eq!(
+        observation["criterionId"]["enum"],
+        json!([criteria[0].id, criteria[1].id])
+    );
+    assert_eq!(observation["description"]["minLength"], 1);
+    assert_eq!(observation["evidenceIds"]["minItems"], 1);
+    assert_eq!(
+        observation["evidenceIds"]["items"]["enum"],
+        json!(job.frame_ids)
+    );
+}
+
+#[test]
+fn local_consolidation_requires_each_checklist_id_once_with_its_own_observed_evidence() {
+    use serde_json::json;
+    let fixture = Fixture::new("http://127.0.0.1:1/v1");
+    let mut snapshot = fixture.snapshot();
+    snapshot.inputs.model = crate::runtime::ModelPreset::Standard.snapshot();
+    snapshot.responses.push(scan_response(&snapshot));
+    let job = jobs::record(&snapshot.inputs, JobKind::Consolidate, None, Vec::new()).unwrap();
+    let schema = schema::for_job(&snapshot, &job).unwrap();
+    let findings = &schema.as_value()["properties"]["findings"];
+    let rows = findings["prefixItems"].as_array().unwrap();
+    let criteria = &snapshot.inputs.exercise.checklist.criteria;
+
+    assert!(findings.get("items").is_none());
+    assert_eq!(findings["minItems"], 2);
+    assert_eq!(findings["maxItems"], 2);
+    assert_eq!(rows.len(), criteria.len());
+    let [decisive, uncertain] = rows[0]["anyOf"].as_array().unwrap().as_slice() else {
+        panic!("a cited criterion permits decisive and uncertain findings");
+    };
+    for variant in [decisive, uncertain] {
+        let properties = &variant["properties"];
+        assert_eq!(properties["criterionId"]["const"], json!(criteria[0].id));
+        assert_eq!(properties["evidenceIds"]["items"]["enum"], json!(["C1-T0"]));
+    }
+    let decisive = &decisive["properties"];
+    assert_eq!(decisive["judgment"]["enum"], json!(["met", "notMet"]));
+    assert_eq!(decisive["evidenceIds"]["minItems"], 1);
+    assert_eq!(decisive["conflictingEvidence"]["const"], false);
+    assert_eq!(decisive["configurationIssue"], json!({"const":null}));
+    let uncertain = &uncertain["properties"];
+    assert_eq!(uncertain["judgment"]["const"], "cannotVerify");
+    assert_eq!(uncertain["evidenceIds"]["minItems"], 0);
+    let without_evidence = &rows[1]["properties"];
+    assert_eq!(
+        without_evidence["criterionId"]["const"],
+        json!(criteria[1].id)
+    );
+    assert_eq!(without_evidence["judgment"]["const"], "cannotVerify");
+    assert_eq!(without_evidence["evidenceIds"]["maxItems"], 0);
 }
 
 #[test]

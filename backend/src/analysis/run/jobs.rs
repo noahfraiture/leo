@@ -42,11 +42,11 @@ pub fn prepare(
 ) -> RunResult<PreparedJob> {
     let (instructions, detail) = match job.kind {
         JobKind::Scan => (
-            "Observe this chronological window against the entire checklist. Return sparse factual observations linked to criterionId and cited frames, including contrary evidence and attempts. Describe what visibly happens, not a grade. Leave unobserved criteria out. A static end state does not prove the preceding action or order.",
+            "Observe this chronological window against the entire checklist. Include contrary evidence and attempts. Each observation must describe a visible fact without grading it and cite its criterionId and at least one candidate frame ID. Leave unobserved criteria out, and return an empty observations array if nothing relevant is visible. A static end state does not prove the preceding action or order.",
             json!({"checklist":snapshot.inputs.exercise.checklist}),
         ),
         JobKind::Consolidate => (
-            "Summarize ALL saved observations into exactly one finding per checklist criterion. This is text consolidation, not a new visual inspection. Do not create visual facts. Cite only that criterion's observation citations. Check ordering across timestamps using the operator order policy. A single matching window does not erase contrary evidence or establish full-recording prohibitions. Set conflictingEvidence=true and cannotVerify when material observations conflict. A missing observation or insufficient temporal coverage means cannotVerify. Preserve useful candidate citations even for uncertain findings, so a bounded independent closer look can examine them.",
+            "Summarize ALL saved observations into exactly one finding per checklist criterion, in checklist order. This is text consolidation, not a new visual inspection. Do not create visual facts. Cite only that criterion's observation citations. Check ordering across timestamps using the operator order policy. A single matching window does not erase contrary evidence or establish full-recording prohibitions. Set conflictingEvidence=true and cannotVerify when material observations conflict. A missing observation or insufficient temporal coverage means cannotVerify. Preserve useful candidate citations even for uncertain findings, so a bounded independent closer look can examine them.",
             json!({"checklist":snapshot.inputs.exercise.checklist,"observations":observations(snapshot)}),
         ),
         JobKind::Recheck => {
@@ -134,10 +134,23 @@ pub async fn complete(
         &model.profile,
         Duration::from_secs(snapshot.inputs.execution.request_timeout_seconds),
     )?;
+    let schema = super::schema::for_job(snapshot, job)?;
     let output = match job.kind {
-        JobKind::Scan => JobOutput::Scan(client.complete(&prepared.request).await?),
-        JobKind::Consolidate => JobOutput::Consolidate(client.complete(&prepared.request).await?),
-        JobKind::Recheck => JobOutput::Recheck(client.complete(&prepared.request).await?),
+        JobKind::Scan => JobOutput::Scan(
+            client
+                .complete_with_schema(&prepared.request, schema)
+                .await?,
+        ),
+        JobKind::Consolidate => JobOutput::Consolidate(
+            client
+                .complete_with_schema(&prepared.request, schema)
+                .await?,
+        ),
+        JobKind::Recheck => JobOutput::Recheck(
+            client
+                .complete_with_schema(&prepared.request, schema)
+                .await?,
+        ),
     };
     let response = SavedResponse {
         job_id: job.id.clone(),

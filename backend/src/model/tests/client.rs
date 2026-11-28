@@ -32,10 +32,16 @@ fn job(role: JobRole) -> StructuredJob {
 async fn structured_request_keeps_role_schema_and_reports_unknown_usage() {
     let model = MockCompletionModel::text(r#"{"observed":true}"#);
     let job = job(JobRole::ChecklistClarifier);
-    let result: Completion<Answer> =
-        complete(&model, &job, Duration::from_secs(2), Some(128), None)
-            .await
-            .unwrap();
+    let result: Completion<Answer> = complete(
+        &model,
+        &job,
+        Duration::from_secs(2),
+        Some(128),
+        None,
+        schema_for!(Answer),
+    )
+    .await
+    .unwrap();
     assert_eq!(result.value, Answer { observed: true });
     assert_eq!(result.usage, None);
     let requests = model.requests();
@@ -57,6 +63,7 @@ async fn malformed_json_never_becomes_a_candidate_assessment() {
         Duration::from_secs(2),
         None,
         None,
+        schema_for!(Answer),
     )
     .await;
     let error = result.unwrap_err();
@@ -73,6 +80,7 @@ async fn provider_failure_is_sanitized_without_retrying() {
         Duration::from_secs(2),
         None,
         None,
+        schema_for!(Answer),
     )
     .await;
     assert!(matches!(result, Err(Error::RequestFailed)));
@@ -115,7 +123,15 @@ async fn duplicate_image_ids_fail_before_a_model_request() {
     };
     job.images = vec![image.clone(), image];
     let model = MockCompletionModel::default();
-    let result = complete::<_, Answer>(&model, &job, Duration::from_secs(2), None, None).await;
+    let result = complete::<_, Answer>(
+        &model,
+        &job,
+        Duration::from_secs(2),
+        None,
+        None,
+        schema_for!(Answer),
+    )
+    .await;
     assert!(matches!(result, Err(Error::InvalidImage)));
     assert_eq!(model.request_count(), 0);
 }
