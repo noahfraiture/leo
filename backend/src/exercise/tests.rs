@@ -14,6 +14,7 @@ fn store() -> (TempDir, ExerciseStore) {
 
 fn criterion(text: &str) -> Criterion {
     Criterion {
+        title: String::new(),
         id: Uuid::new_v4(),
         text: text.into(),
     }
@@ -23,6 +24,147 @@ fn ready_draft(store: &ExerciseStore) -> ExerciseDraft {
     let mut draft = store.create_draft("Storage exercise").unwrap();
     draft.checklist.criteria = vec![criterion("Place the unit in the case.")];
     store.save_draft(&draft).unwrap()
+}
+
+#[test]
+fn source_based_publications_and_drafts_preserve_the_instructors_original_answers() {
+    use serde_json::json;
+
+    let (_temporary, store) = store();
+    let draft = ready_draft(&store);
+    let publication = store.publish_revision(&draft).unwrap();
+    let directory = store.root.join(draft.id.to_string());
+    let kept = draft.checklist.criteria[0].id;
+    let removed = Uuid::new_v4();
+    let preparation = json!({
+        "sceneContext": "", "order": "unspecified", "proposal": null, "lastReview": null,
+        "reviewedBasis": null,
+        "source": {"formatVersion": "operator-text-v1", "criteria": [
+            {"id": kept, "text": "Store the unit."}, {"id": removed, "text": "Label the case."}
+        ]},
+        "questions": [
+            {"criterionId": kept, "sourceText": "Store the unit.", "question": "Where?", "answer": "In the case."},
+            {"criterionId": removed, "sourceText": "Label the case.", "question": "Which label?", "answer": "The blue one."}
+        ]
+    });
+    let old_json = |mut record: serde_json::Value| {
+        record["checklist"]["criteria"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("title");
+        record["preparation"] = preparation.clone();
+        serde_json::to_vec_pretty(&record).unwrap()
+    };
+    let original = old_json(json!(draft));
+    fs::write(directory.join("draft.json"), &original).unwrap();
+    let revision_path = directory
+        .join("revisions")
+        .join(format!("{}.json", publication.id));
+    let published_bytes = old_json(json!(publication));
+    fs::write(&revision_path, &published_bytes).unwrap();
+
+    let mut editable = store.list().unwrap().drafts.pop().unwrap();
+    assert_eq!(editable.preparation.questions.len(), 1);
+    assert_eq!(
+        editable.preparation.questions[0].source_text,
+        "Store the unit."
+    );
+    assert_eq!(fs::read(directory.join("draft.json")).unwrap(), original);
+    editable.name = "Renamed exercise".into();
+    let mut saved = store.save_draft(&editable).unwrap();
+    assert_eq!(store.load_draft(draft.id).unwrap(), saved);
+    // The instructor confirms the rewritten step before publishing a current revision.
+    saved.preparation.questions[0].source_text = saved.checklist.criteria[0].text.clone();
+    let saved = store.save_draft(&saved).unwrap();
+    let newer = store.publish_revision(&saved).unwrap();
+    let revisions = store.revisions(draft.id).unwrap();
+    assert_eq!(revisions[1], newer);
+    let answers = &revisions[0].preparation.questions;
+    assert_eq!(
+        (answers[0].criterion_id, answers[0].answer.as_str()),
+        (kept, "In the case.")
+    );
+    assert_eq!(
+        (answers[1].criterion_id, answers[1].answer.as_str()),
+        (removed, "The blue one.")
+    );
+    assert_eq!(fs::read(revision_path).unwrap(), published_bytes);
+    let archives: Vec<_> = fs::read_dir(&directory)
+        .unwrap()
+        .flatten()
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("draft-original-")
+        })
+        .collect();
+    assert_eq!(archives.len(), 1);
+    assert_eq!(fs::read(archives[0].path()).unwrap(), original);
+}
+
+#[test]
+fn discarding_a_staged_replacement_releases_only_its_temporary_video() {
+    let (temporary, store) = store();
+    let source = temporary.path().join("example.mp4");
+    assert!(
+        std::process::Command::new("ffmpeg")
+            .args([
+                "-nostdin",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=blue:size=32x24:duration=0.2",
+                "-c:v",
+                "libx264"
+            ])
+            .arg(&source)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mut draft = ready_draft(&store);
+    let original = store.import_demonstration(draft.id, &source).unwrap();
+    draft.demonstration = Some(Demonstration {
+        video: original.video.clone(),
+        clips: Vec::new(),
+    });
+    let mut saved = store.save_with_import(&draft, Some(&original)).unwrap();
+    let published = store.publish_revision(&saved).unwrap();
+    let original_temp = original.media.path.clone();
+    assert!(
+        original.media.open().is_ok(),
+        "an open editor can continue previewing after saving"
+    );
+    drop(original);
+    assert!(!original_temp.exists());
+
+    let replacement = store.import_demonstration(saved.id, &source).unwrap();
+    let replacement_temp = replacement.media.path.clone();
+    let replacement_id = replacement.video.id;
+    let assets = store.root.join(saved.id.to_string()).join("assets");
+    let mut edited = saved.clone();
+    edited.demonstration.as_mut().unwrap().video = replacement.video.clone();
+
+    // An intervening save cannot promote the abandoned replacement or collect the original.
+    saved.name = "Another edit".into();
+    store.save_draft(&saved).unwrap();
+    assert!(matches!(
+        store.save_with_import(&edited, Some(&replacement)),
+        Err(Error::StaleDraft)
+    ));
+    assert!(replacement_temp.is_file());
+    drop(replacement);
+    assert!(!replacement_temp.exists());
+    assert!(!assets.join(format!("{replacement_id}.mp4")).exists());
+    assert!(!assets.join(format!("{replacement_id}.json")).exists());
+    assert!(
+        store
+            .demonstration_path(draft.id, &published.demonstration.unwrap().video)
+            .is_ok()
+    );
 }
 
 #[test]
@@ -94,10 +236,7 @@ fn attach_reference(store: &ExerciseStore, draft: &mut ExerciseDraft, source: &P
     let image = store.import_reference(draft.id, source).unwrap();
     draft.references.push(ReferenceAsset {
         image: image.clone(),
-        object_label: "Case".into(),
-        state_label: "Open".into(),
-        purpose: "Identify the storage location".into(),
-        criterion_ids: vec![draft.checklist.criteria[0].id],
+        caption: "The open storage case".into(),
     });
     image
 }
@@ -158,28 +297,90 @@ fn stale_writers_cannot_replace_newer_edits() {
 }
 
 #[test]
-fn reference_links_follow_criterion_identity_when_reordered() {
+fn object_captions_apply_to_the_exercise_after_its_checkpoints_change() {
     let (temporary, store) = store();
     let mut draft = ready_draft(&store);
     attach_reference(&store, &mut draft, &temporary.path().join("case.png"));
-    let linked_id = draft.references[0].criterion_ids[0];
-    draft.checklist.criteria.push(criterion("Close the case."));
-    draft.checklist.criteria.reverse();
+    draft.checklist.criteria = vec![criterion("Close the case.")];
     let saved = store.save_draft(&draft).unwrap();
-    assert_eq!(saved.references[0].criterion_ids, vec![linked_id]);
-    assert_eq!(saved.checklist.criteria[1].id, linked_id);
+    let published = store.publish_revision(&saved).unwrap();
+    assert_eq!(published.references[0].caption, "The open storage case");
+
+    let mut unfinished = saved;
+    unfinished.references[0].caption.clear();
+    let saved = store.save_draft(&unfinished).unwrap();
+    assert!(matches!(
+        store.publish_revision(&saved),
+        Err(Error::Invalid(_))
+    ));
 }
 
 #[test]
-fn removing_linked_criteria_requires_explicit_link_edits() {
+#[ignore = "Requires local FFmpeg and FFprobe"]
+fn demonstration_import_accepts_common_containers_and_rejects_a_playlist() {
     let (temporary, store) = store();
+    let draft = ready_draft(&store);
+    for extension in ["mp4", "mov", "mkv", "webm", "avi"] {
+        let source = temporary.path().join(format!("example.{extension}"));
+        assert!(
+            std::process::Command::new("ffmpeg")
+                .args([
+                    "-nostdin",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=blue:size=32x24:rate=5:duration=1",
+                    "-threads",
+                    "1"
+                ])
+                .arg(&source)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let staged = store.import_demonstration(draft.id, &source).unwrap();
+        assert_eq!(staged.video.duration_ms, 1000, "{extension}");
+    }
+
+    let playlist = temporary.path().join("playlist.mp4");
+    fs::write(&playlist, "ffconcat version 1.0\nfile 'example.mp4'\n").unwrap();
+    assert!(matches!(
+        store.import_demonstration(draft.id, &playlist),
+        Err(Error::Invalid(_))
+    ));
+}
+
+#[test]
+fn demonstration_ranges_must_fit_the_video_and_an_existing_checkpoint() {
+    let (_temporary, store) = store();
     let mut draft = ready_draft(&store);
-    attach_reference(&store, &mut draft, &temporary.path().join("case.png"));
-    let mut draft = store.save_draft(&draft).unwrap();
-    draft.checklist.criteria.clear();
-    assert!(matches!(store.save_draft(&draft), Err(Error::Invalid(_))));
-    draft.references[0].criterion_ids.clear();
-    assert!(store.save_draft(&draft).is_ok());
+    let checkpoint = draft.checklist.criteria[0].id;
+    draft.demonstration = Some(Demonstration {
+        video: DemonstrationVideo {
+            id: Uuid::new_v4(),
+            name: "Packing.mp4".into(),
+            byte_length: 1,
+            sha256: "0".repeat(64),
+            duration_ms: 4000,
+        },
+        clips: Vec::new(),
+    });
+    for (criterion_id, start_ms, end_ms, valid) in [
+        (checkpoint, 0, 4000, true),
+        (checkpoint, 0, 4001, false),
+        (checkpoint, 500, 500, false),
+        (checkpoint, 501, 500, false),
+        (Uuid::new_v4(), 0, 100, false),
+    ] {
+        draft.demonstration.as_mut().unwrap().clips = vec![DemonstrationClip {
+            criterion_id,
+            start_ms,
+            end_ms,
+        }];
+        assert_eq!(draft.validate().is_ok(), valid);
+    }
 }
 
 #[test]
@@ -286,73 +487,6 @@ fn preview_applies_exif_orientation_without_modifying_original() {
     assert_eq!(store.read_reference(draft.id, &asset).unwrap(), original);
 }
 
-fn proposal(draft: &ExerciseDraft) -> ChecklistProposal {
-    ChecklistProposal::for_draft(
-        draft,
-        vec![ProposedCriterion {
-            text: "Place the unit inside the storage case.".into(),
-            source_ranges: vec![SourceRange {
-                start: 0,
-                end: draft.checklist.source_text().len(),
-            }],
-        }],
-        Vec::new(),
-    )
-    .unwrap()
-}
-
-#[test]
-fn proposal_becomes_stale_after_unsaved_edits() {
-    let (_temporary, store) = store();
-    let mut draft = ready_draft(&store);
-    let proposal = proposal(&draft);
-    draft.checklist.criteria[0].text.push_str(" Then close it.");
-    assert!(matches!(
-        proposal.validate_against(&draft),
-        Err(Error::StaleProposal)
-    ));
-}
-
-#[test]
-fn proposal_source_ranges_must_respect_utf8_boundaries() {
-    let (_temporary, store) = store();
-    let mut draft = ready_draft(&store);
-    draft.checklist.criteria[0].text = "Étape: fermer.".into();
-    let mut proposal = proposal(&draft);
-    proposal.criteria[0].source_ranges = vec![SourceRange { start: 1, end: 3 }];
-    assert!(matches!(
-        proposal.validate_against(&draft),
-        Err(Error::Invalid(_))
-    ));
-}
-
-#[test]
-fn source_discrepancy_comments_must_cite_the_source() {
-    let (_temporary, store) = store();
-    let draft = ready_draft(&store);
-    let mut proposal = proposal(&draft);
-    proposal.comments.push(ProposalComment {
-        kind: ProposalCommentKind::SourceDiscrepancy,
-        text: "The quantity changed.".into(),
-        source_ranges: Vec::new(),
-        proposed_item: Some(0),
-    });
-    assert!(matches!(
-        proposal.validate_against(&draft),
-        Err(Error::Invalid(_))
-    ));
-}
-
-#[test]
-fn proposal_does_not_publish_or_change_the_operator_checklist() {
-    let (_temporary, store) = store();
-    let draft = ready_draft(&store);
-    let proposal = proposal(&draft);
-    assert_ne!(proposal.criteria[0].text, draft.checklist.criteria[0].text);
-    assert_eq!(store.load_draft(draft.id).unwrap(), draft);
-    assert!(store.revisions(draft.id).unwrap().is_empty());
-}
-
 #[cfg(unix)]
 #[test]
 fn symlink_uploads_are_rejected() {
@@ -365,42 +499,5 @@ fn symlink_uploads_are_rejected() {
     assert!(matches!(
         store.import_reference(draft.id, &link),
         Err(Error::InvalidStorageEntry)
-    ));
-}
-
-#[test]
-#[ignore = "Requires local FFmpeg and FFprobe"]
-fn demonstration_import_accepts_common_containers_and_rejects_a_playlist() {
-    let (temporary, store) = store();
-    let draft = ready_draft(&store);
-    for extension in ["mp4", "mov", "mkv", "webm", "avi"] {
-        let source = temporary.path().join(format!("example.{extension}"));
-        assert!(
-            std::process::Command::new("ffmpeg")
-                .args([
-                    "-nostdin",
-                    "-loglevel",
-                    "error",
-                    "-f",
-                    "lavfi",
-                    "-i",
-                    "color=blue:size=32x24:rate=5:duration=1",
-                    "-threads",
-                    "1"
-                ])
-                .arg(&source)
-                .status()
-                .unwrap()
-                .success()
-        );
-        let staged = store.import_demonstration(draft.id, &source).unwrap();
-        assert_eq!(staged.video.duration_ms, 1000, "{extension}");
-    }
-
-    let playlist = temporary.path().join("playlist.mp4");
-    fs::write(&playlist, "ffconcat version 1.0\nfile 'example.mp4'\n").unwrap();
-    assert!(matches!(
-        store.import_demonstration(draft.id, &playlist),
-        Err(Error::Invalid(_))
     ));
 }

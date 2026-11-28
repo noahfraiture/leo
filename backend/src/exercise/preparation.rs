@@ -1,11 +1,10 @@
-//! Operator context and clarification history, separate from the authoritative checklist.
+//! Instructor context and questions about particular checkpoint requirements.
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::{Checklist, Error, Result};
 
-/// Only the operator can choose whether list position imposes an assessment requirement.
+/// Determines whether list position is part of the grading standard.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ChecklistOrder {
@@ -15,106 +14,72 @@ pub enum ChecklistOrder {
     ExplicitOnly,
 }
 
-/// A question about a source criterion. An empty answer remains an unresolved policy question.
+/// An optional instructor answer bound to the requirement the question was written for.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Clarification {
     pub criterion_id: Uuid,
     pub question: String,
+    /// The complete requirement when the instructor last accepted this question.
     pub source_text: String,
+    /// Exact model-quoted phrase, when still present in the confirmed requirement.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub quote: String,
     pub answer: String,
 }
 
-/// Reusable preparation inputs. Source text and questions never become a second grading checklist.
+impl Clarification {
+    fn fits(&self, checklist: &Checklist) -> bool {
+        checklist.criteria.iter().any(|criterion| {
+            criterion.id == self.criterion_id && criterion.text == self.source_text
+        })
+    }
+}
+
+/// Context shared by checkpoint preparation and grading. Earlier drafts can include retired proposal metadata.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub struct Preparation {
     pub scene_context: String,
     pub order: ChecklistOrder,
-    /// Captured before the first wording proposal; later final edits do not alter this source.
-    pub source: Option<Checklist>,
     pub questions: Vec<Clarification>,
-    pub proposal: Option<super::ChecklistProposal>,
-    pub last_review: Option<super::ChecklistProposal>,
-    /// The source/context/answers that the operator last reconciled with the final wording.
-    pub reviewed_basis: Option<String>,
 }
 
 impl Preparation {
-    pub fn validate(&self, final_checklist: &Checklist) -> Result<()> {
-        let source = self.source.as_ref().unwrap_or(final_checklist);
-        let mut ids = std::collections::HashSet::new();
-        if source
-            .criteria
-            .iter()
-            .any(|item| item.id.is_nil() || !ids.insert(item.id))
-        {
-            return Err(Error::Invalid("source criterion IDs must be unique".into()));
-        }
-        if self.questions.iter().any(|question| {
-            question.question.trim().is_empty() || !ids.contains(&question.criterion_id)
+    /// Unanswered questions and unfinished checkpoint wording can be saved in a draft.
+    pub fn validate(&self, checklist: &Checklist) -> Result<()> {
+        if self.questions.iter().any(|q| {
+            q.question.trim().is_empty()
+                || !checklist.criteria.iter().any(|c| c.id == q.criterion_id)
         }) {
             return Err(Error::Invalid(
-                "clarification must name an original criterion".into(),
+                "clarification needs a question and an existing checkpoint".into(),
             ));
         }
         Ok(())
     }
 
-    /// Mark an explicit operator review; nothing rewrites the final wording automatically.
-    pub fn reconcile(&mut self) -> Result<()> {
-        self.reviewed_basis = Some(self.basis()?);
+    /// Only instructor answers that still describe their checkpoint are grading instructions.
+    pub fn answered_questions<'a>(
+        &'a self,
+        checklist: &'a Checklist,
+    ) -> impl Iterator<Item = &'a Clarification> {
+        self.questions
+            .iter()
+            .filter(|q| !q.answer.trim().is_empty() && q.fits(checklist))
+    }
+
+    /// Protect the instructor's answers when their requirements change. Unanswered hints are optional.
+    pub fn validate_for_publication(&self, checklist: &Checklist) -> Result<()> {
+        if self
+            .questions
+            .iter()
+            .any(|q| !q.answer.trim().is_empty() && !q.fits(checklist))
+        {
+            return Err(Error::Invalid(
+                "Review the instructor answers whose checkpoint wording changed".into(),
+            ));
+        }
         Ok(())
-    }
-
-    pub fn needs_reconciliation(&self) -> Result<bool> {
-        let current = self.basis()?;
-        Ok(self
-            .reviewed_basis
-            .as_ref()
-            .is_some_and(|basis| *basis != current))
-    }
-
-    fn basis(&self) -> Result<String> {
-        let bytes = serde_json::to_vec(&(
-            &self.source,
-            &self.scene_context,
-            self.order,
-            &self.questions,
-        ))?;
-        Ok(format!("{:x}", Sha256::digest(bytes)))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::exercise::Criterion;
-
-    #[test]
-    fn changing_an_answer_requires_review_without_rewriting_the_source() {
-        let criterion = Criterion {
-            id: Uuid::new_v4(),
-            text: "Place the item.".into(),
-        };
-        let mut preparation = Preparation {
-            source: Some(Checklist {
-                format_version: "operator-text-v1".into(),
-                criteria: vec![criterion.clone()],
-            }),
-            questions: vec![Clarification {
-                criterion_id: criterion.id,
-                question: "Where?".into(),
-                source_text: criterion.text.clone(),
-                answer: String::new(),
-            }],
-            ..Default::default()
-        };
-        preparation.reconcile().unwrap();
-        preparation.questions[0].answer = "On the table".into();
-        assert!(preparation.needs_reconciliation().unwrap());
-        assert_eq!(preparation.source.as_ref().unwrap().criteria[0], criterion);
-        preparation.reconcile().unwrap();
-        assert!(!preparation.needs_reconciliation().unwrap());
     }
 }

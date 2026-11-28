@@ -9,6 +9,7 @@ use super::{
     Checklist, Error, ExerciseDraft, ExerciseRevision, ImageAsset, ReferencePreview, Result,
     UnavailableExercise,
     image::{self, MAX_IMAGE_BYTES},
+    legacy::ExerciseFile,
     model::SCHEMA_VERSION,
     persistence,
 };
@@ -45,6 +46,7 @@ impl ExerciseStore {
                 criteria: Vec::new(),
             },
             references: Vec::new(),
+            demonstration: None,
             preparation: Default::default(),
         };
         let directory = self.root.join(draft.id.to_string());
@@ -103,7 +105,18 @@ impl ExerciseStore {
 
     pub fn load_draft(&self, exercise_id: Uuid) -> Result<ExerciseDraft> {
         let directory = self.directory(exercise_id)?;
-        let draft: ExerciseDraft = persistence::read_json(&directory.join("draft.json"))?;
+        let bytes = persistence::read_json_bytes(&directory.join("draft.json"))?;
+        let mut draft: ExerciseDraft = serde_json::from_slice(&bytes)?;
+        if ExerciseFile::Draft.validate_source_questions(&bytes, &draft.preparation)? {
+            // The editable copy can address only surviving checkpoints. The archive keeps every answer.
+            draft.preparation.questions.retain(|question| {
+                draft
+                    .checklist
+                    .criteria
+                    .iter()
+                    .any(|item| item.id == question.criterion_id)
+            });
+        }
         draft.validate()?;
         if draft.id != exercise_id {
             return Err(Error::Invalid("exercise identity mismatch".into()));
@@ -113,6 +126,15 @@ impl ExerciseStore {
 
     /// Save edits only if edit_version still matches disk. Return the new version to the editor.
     pub fn save_draft(&self, draft: &ExerciseDraft) -> Result<ExerciseDraft> {
+        self.save_with_import(draft, None)
+    }
+
+    /// Promote the selected temporary demonstration as part of saving its owning draft.
+    pub fn save_with_import(
+        &self,
+        draft: &ExerciseDraft,
+        staged: Option<&super::StagedDemonstration>,
+    ) -> Result<ExerciseDraft> {
         draft.validate()?;
         let directory = self.directory(draft.id)?;
         let _lock = persistence::lock(&directory)?;
@@ -120,13 +142,44 @@ impl ExerciseStore {
         if current.edit_version != draft.edit_version {
             return Err(Error::StaleDraft);
         }
-        self.verify_references(draft)?;
         let mut saved = draft.clone();
         saved.edit_version = current
             .edit_version
             .checked_add(1)
             .ok_or(Error::RevisionOverflow)?;
-        persistence::write_json(&directory.join("draft.json"), &saved, true)?;
+        let assets = directory.join("assets");
+        let mut installed = None;
+        if let Some(import) = staged {
+            if import.exercise_id != draft.id
+                || draft.demonstration.as_ref().map(|d| &d.video) != Some(&import.video)
+            {
+                return Err(Error::Invalid(
+                    "The imported video belongs to another draft".into(),
+                ));
+            }
+            if super::demonstration::install(import, &assets)? {
+                installed = Some(import.video.id);
+            }
+        }
+        let path = directory.join("draft.json");
+        let result = (|| {
+            self.verify_references(draft)?;
+            super::legacy::archive_before_edit(&path)?;
+            persistence::write_json(&path, &saved, true)
+        })();
+        if result.is_err()
+            && let Some(id) = installed
+        {
+            // A directory sync can fail after the draft rename. Never remove an asset it now owns.
+            if self
+                .load_draft(draft.id)
+                .is_ok_and(|disk| disk.demonstration.is_none_or(|d| d.video.id != id))
+            {
+                let _ = fs::remove_file(assets.join(format!("{id}.json")));
+                let _ = fs::remove_file(assets.join(format!("{id}.mp4")));
+            }
+        }
+        result?;
         Ok(saved)
     }
 
@@ -147,6 +200,7 @@ impl ExerciseStore {
             name: draft.name.clone(),
             checklist: draft.checklist.clone(),
             references: draft.references.clone(),
+            demonstration: draft.demonstration.clone(),
             preparation: draft.preparation.clone(),
         };
         persistence::write_json(
@@ -163,8 +217,8 @@ impl ExerciseStore {
     pub fn load_revision(&self, exercise_id: Uuid, revision_id: Uuid) -> Result<ExerciseRevision> {
         let directory = self.directory(exercise_id)?.join("revisions");
         persistence::require_directory(&directory)?;
-        let revision: ExerciseRevision =
-            persistence::read_json(&directory.join(format!("{revision_id}.json")))?;
+        let bytes = persistence::read_json_bytes(&directory.join(format!("{revision_id}.json")))?;
+        let revision: ExerciseRevision = serde_json::from_slice(&bytes)?;
         if revision.schema_version != SCHEMA_VERSION
             || revision.exercise_id != exercise_id
             || revision.id != revision_id
@@ -173,16 +227,21 @@ impl ExerciseStore {
                 "exercise revision identity or schema mismatch".into(),
             ));
         }
-        ExerciseDraft {
+        let mut publication = ExerciseDraft {
             schema_version: revision.schema_version,
             id: exercise_id,
             name: revision.name.clone(),
             edit_version: revision.edit_version,
             checklist: revision.checklist.clone(),
             references: revision.references.clone(),
+            demonstration: revision.demonstration.clone(),
             preparation: revision.preparation.clone(),
+        };
+        if ExerciseFile::Publication.validate_source_questions(&bytes, &publication.preparation)? {
+            // The remaining publication rules apply to the final checklist. Keep the returned revision intact.
+            publication.preparation.questions.clear();
         }
-        .validate_for_publication()?;
+        publication.validate_for_publication()?;
         Ok(revision)
     }
 
@@ -214,7 +273,7 @@ impl ExerciseStore {
         Ok(revisions)
     }
 
-    /// Copy and validate an image original. Labels and criterion links are supplied manually later.
+    /// Copy and validate an object image. Its caption can be supplied while editing the draft.
     /// Asset files are complete before this returns; failed imports cannot create a draft reference.
     pub fn import_reference(&self, exercise_id: Uuid, source: &Path) -> Result<ImageAsset> {
         self.load_draft(exercise_id)?;
@@ -287,6 +346,9 @@ impl ExerciseStore {
     }
 
     fn verify_references(&self, draft: &ExerciseDraft) -> Result<()> {
+        if let Some(demo) = &draft.demonstration {
+            self.demonstration_path(draft.id, &demo.video)?;
+        }
         for reference in &draft.references {
             self.read_reference(draft.id, &reference.image)?;
         }

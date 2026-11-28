@@ -58,12 +58,15 @@ pub fn read_bytes(path: &Path, limit: u64) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-pub fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T> {
-    let bytes = read_bytes(path, MAX_JSON_BYTES).map_err(|error| match error {
+pub fn read_json_bytes(path: &Path) -> Result<Vec<u8>> {
+    read_bytes(path, MAX_JSON_BYTES).map_err(|error| match error {
         Error::ImageTooLarge => Error::JsonTooLarge,
         error => error,
-    })?;
-    Ok(serde_json::from_slice(&bytes)?)
+    })
+}
+
+pub fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T> {
+    Ok(serde_json::from_slice(&read_json_bytes(path)?)?)
 }
 
 pub fn write_json(path: &Path, value: &impl Serialize, replace: bool) -> Result<()> {

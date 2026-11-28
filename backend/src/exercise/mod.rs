@@ -5,6 +5,7 @@ mod demonstration;
 mod error;
 mod formatter;
 mod image;
+mod legacy;
 mod model;
 mod persistence;
 mod preparation;
@@ -16,11 +17,11 @@ pub use demonstration::{
 };
 pub use error::{Error, Result, UnavailableExercise};
 pub use formatter::{CHECKLIST_FORMAT_VERSION, format_checklist};
-pub use image::{MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS, ReferencePreview, preview_reference_bytes};
-pub use model::{
-    Checklist, Criterion, ExerciseDraft, ExerciseRevision, ImageAsset, ImageMediaType,
-    ReferenceAsset,
+pub use image::{
+    ImageAsset, ImageMediaType, MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS, ReferenceAsset,
+    ReferencePreview, preview_reference_bytes,
 };
+pub use model::{Checklist, Criterion, ExerciseDraft, ExerciseRevision};
 pub use preparation::{ChecklistOrder, Clarification, Preparation};
 pub use review::{
     ChecklistProposal, ProposalComment, ProposalCommentKind, ProposedCriterion, SourceRange,
