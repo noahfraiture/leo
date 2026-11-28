@@ -1,22 +1,8 @@
 use super::{CandidateFrame, EvidenceError, EvidenceManifest, SentImage};
+use crate::media::file_hash;
 use crate::profiles::ImageSizePolicy;
 use sha2::{Digest, Sha256};
-use std::{fs::File, io::Read, path::Path, time::Duration};
-
-/// Hashes without retaining the recording in RAM.
-pub fn file_hash(path: &Path) -> Result<String, EvidenceError> {
-    let mut file = File::open(path)?;
-    let mut hasher = Sha256::new();
-    let mut buffer = [0u8; 65536];
-    loop {
-        let read = file.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..read]);
-    }
-    Ok(format!("{:x}", hasher.finalize()))
-}
+use std::{path::Path, time::Duration};
 
 /// Checks a resumed run still refers to the same recording bytes before more model work.
 pub fn verify_sources(directory: &Path, manifest: &EvidenceManifest) -> Result<(), EvidenceError> {

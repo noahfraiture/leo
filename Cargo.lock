@@ -364,6 +364,7 @@ dependencies = [
  "percent-encoding",
  "reqwest",
  "rig-core",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

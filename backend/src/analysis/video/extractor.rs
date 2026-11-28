@@ -37,8 +37,8 @@ pub fn extract_jpeg(input: &Path, offset: Duration, size: ImageSizePolicy) -> Re
         .codec_video("mjpeg")
         .format("image2")
         .arg(&frame);
-    let status = crate::analysis::process::run(command.as_inner_mut(), EXTRACTION_TIMEOUT)
-        .map_err(|source| {
+    let status =
+        crate::media::run(command.as_inner_mut(), EXTRACTION_TIMEOUT).map_err(|source| {
             if source.kind() == io::ErrorKind::TimedOut {
                 Error::FfmpegTimeout {
                     timeout: EXTRACTION_TIMEOUT,

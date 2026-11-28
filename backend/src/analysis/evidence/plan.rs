@@ -1,9 +1,9 @@
 use super::super::video::{FrameSet, SampleSequence, SamplingSchedule, recording_gap_warnings};
-use super::materialize::file_hash;
 use super::{
     CandidateFrame, EligiblePeriod, EvidenceError, EvidenceManifest, EvidenceWindow,
     RecordingSource,
 };
+use crate::media::file_hash;
 use crate::{recording::RecordingSegment, session::Session};
 use std::{collections::HashMap, fs, path::Path};
 

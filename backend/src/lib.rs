@@ -12,7 +12,9 @@ pub mod session;
 pub mod zoom;
 
 mod file_lock;
+mod media;
 pub use file_lock::FileLock;
+pub use media::MediaFile;
 
 #[cfg(test)]
 mod tests;

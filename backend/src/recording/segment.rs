@@ -55,6 +55,17 @@ struct ProbeFormat {
     duration: String,
 }
 
+/// Duration of an imported, normalized local video, in milliseconds.
+pub fn video_duration_ms(path: &Path) -> Result<u64> {
+    let probe = probe_media(
+        &ffmpeg_sidecar::ffprobe::ffprobe_path(),
+        path,
+        DISCOVERY_PROBE_TIMEOUT,
+        &AtomicBool::new(false),
+    )?;
+    u64::try_from(probe.media_span_ms).map_err(|_| Error::InvalidMedia)
+}
+
 /// Lists finalized MKV segments directly beneath the requested camera directories.
 pub fn list_segments(recordings_root: &Path, camera_ids: &[u32]) -> Result<Vec<RecordingSegment>> {
     list_segments_with_ffprobe(

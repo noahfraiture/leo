@@ -77,7 +77,7 @@ fn changed_source_cannot_resume() {
         start_utc_ms: 0,
         end_utc_ms: 6000,
         size_bytes: 8,
-        sha256: super::materialize::file_hash(&file).unwrap(),
+        sha256: crate::media::file_hash(&file).unwrap(),
     });
     verify_sources(dir.path(), &m).unwrap();
     std::fs::write(file, b"modified").unwrap();

@@ -13,6 +13,16 @@ static PROCESSES: LazyLock<ProcessRegistry> = LazyLock::new(ProcessRegistry::def
 /// Run a file-producing media command without interactive input, killing and reaping on timeout.
 /// Diagnostics are suppressed because media paths may contain private operator information.
 pub fn run(command: &mut Command, timeout: Duration) -> io::Result<ExitStatus> {
+    run_with_input(command, Stdio::null(), timeout)
+}
+
+/// Pass a verified, seekable descriptor to a conversion instead of reopening its pathname.
+pub fn run_with_input(
+    command: &mut Command,
+    input: Stdio,
+    timeout: Duration,
+) -> io::Result<ExitStatus> {
+    command.stdin(input);
     let child = PROCESSES.spawn(command)?;
     let started = Instant::now();
     loop {
@@ -67,7 +77,6 @@ impl ProcessRegistry {
         // Admission and registration share the shutdown lock, so no child can escape its sweep.
         let child = Arc::new(Mutex::new(
             command
-                .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()?,

@@ -77,7 +77,7 @@ pub fn prepare_playback(
         .ok_or_else(|| EvidenceError::Invalid("Playback begins outside the session".into()))?;
     let path = super::materialize::source_path(directory, &source.relative_path)?;
     if path.metadata()?.len() != source.size_bytes
-        || super::materialize::file_hash(&path)? != source.sha256
+        || crate::media::file_hash(&path)? != source.sha256
     {
         return Err(EvidenceError::Invalid("Recording has changed".into()));
     }
@@ -92,7 +92,7 @@ pub fn prepare_playback(
             .arg(format!("{start}ms")).arg("-i").arg(&path)
             .args(["-t",&format!("{duration}ms"),"-map","0:v:0","-an","-vf","scale=w='min(iw,1280)':h='min(ih,720)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1","-c:v","libx264","-preset","veryfast","-crf","23","-maxrate","4M","-bufsize","8M","-pix_fmt","yuv420p","-movflags","+faststart","-f","mp4"])
             .arg(temporary.path());
-        let status = crate::analysis::process::run(command.as_inner_mut(), PLAYBACK_TIMEOUT)?;
+        let status = crate::media::run(command.as_inner_mut(), PLAYBACK_TIMEOUT)?;
         if !status.success() {
             return Err(EvidenceError::Invalid(
                 "Could not prepare recording playback".into(),

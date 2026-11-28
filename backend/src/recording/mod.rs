@@ -15,7 +15,7 @@ pub use recorder::{
     RecorderEvent, RecorderHandle, RecorderRuntime, RecorderSettings, RecorderStatus,
     RecordingCamera,
 };
-pub use segment::{RecordingSegment, list_segments};
+pub use segment::{RecordingSegment, list_segments, video_duration_ms};
 
 #[cfg(all(test, unix))]
 static PROCESS_TEST: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
