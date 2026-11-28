@@ -91,7 +91,13 @@ async fn response_survives_a_missing_checkpoint_update_without_duplicate_inferen
         .store
         .save_checkpoint(fixture.run_id, &initial.checkpoint)
         .unwrap();
-    let result = execute_run(fixture.request(), |_| {}).await;
+    let result = execute_run_with_model(
+        fixture.store.session_directory.clone(),
+        fixture.run_id,
+        async |_| panic!("recovering saved model responses must work offline"),
+        |_| {},
+    )
+    .await;
     // Consolidation has a stable ID too, so recovery must reuse its existing response.
     assert!(result.is_ok(), "{result:?}");
     assert_eq!(server.requests.lock().unwrap().len(), 3);

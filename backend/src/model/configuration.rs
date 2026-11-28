@@ -3,6 +3,7 @@ use std::{collections::HashSet, fmt};
 use serde::{Deserialize, Serialize};
 
 use super::{Error, Result};
+use crate::runtime::ModelPreset;
 
 /// The explicitly selected OpenAI-compatible wire protocol. No fallback is attempted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,10 +65,24 @@ impl ProviderConnection {
         {
             return Err(Error::InvalidEndpoint);
         }
+        let base_url = if self.id == ModelPreset::PROVIDER_ID {
+            // The socket and access token belong to one process. Only its logical identity is durable.
+            if self.transport != Transport::ChatCompletions
+                || endpoint.scheme() != "http"
+                || endpoint.host_str() != Some("127.0.0.1")
+                || endpoint.port().is_none()
+                || endpoint.path().trim_end_matches('/') != "/v1"
+            {
+                return Err(Error::InvalidEndpoint);
+            }
+            ModelPreset::LOCAL_URL
+        } else {
+            endpoint.as_str().trim_end_matches('/')
+        };
         Ok(ProviderSnapshot {
             id: self.id.clone(),
             name: self.name.clone(),
-            base_url: endpoint.as_str().trim_end_matches('/').to_owned(),
+            base_url: base_url.into(),
             transport: self.transport,
         })
     }

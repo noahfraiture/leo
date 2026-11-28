@@ -105,16 +105,21 @@ pub fn plan_execution(
         if model.profile.provider_id != model.provider.id {
             return Err(Error::ProviderMismatch);
         }
-        let provider = ProviderConnection {
-            id: model.provider.id.clone(),
-            name: model.provider.name.clone(),
-            base_url: model.provider.base_url.clone(),
-            transport: model.provider.transport,
-            api_key: String::new(),
-        }
-        .snapshot()?;
+        let base_url = if crate::runtime::ModelPreset::from_snapshot(model).is_some() {
+            model.provider.base_url.clone()
+        } else {
+            ProviderConnection {
+                id: model.provider.id.clone(),
+                name: model.provider.name.clone(),
+                base_url: model.provider.base_url.clone(),
+                transport: model.provider.transport,
+                api_key: String::new(),
+            }
+            .snapshot()?
+            .base_url
+        };
         let key = ResidencyKey {
-            base_url: provider.base_url,
+            base_url,
             model: model.profile.model.clone(),
         };
         let cost = costs.entry(key.clone()).or_default();

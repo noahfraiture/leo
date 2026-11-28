@@ -120,11 +120,37 @@ pub async fn create_run(request: CreateRun) -> RunResult<RunSnapshot> {
 /// Explicitly start or resume. No provider failure is retried within this invocation.
 pub async fn execute_run(
     request: ExecuteRun,
+    on_checkpoint: impl FnMut(RunSnapshot),
+) -> RunResult<RunSnapshot> {
+    execute_run_with_model(
+        request.session_directory,
+        request.run_id,
+        async |model| {
+            let mut matching = request
+                .providers
+                .iter()
+                .filter(|p| p.id == model.provider.id);
+            match (matching.next(), matching.next()) {
+                (Some(provider), None) => Ok(provider.clone()),
+                _ => Err(RunError::Invalid(
+                    "Selected provider is missing or duplicated".into(),
+                )),
+            }
+        },
+        on_checkpoint,
+    )
+    .await
+}
+
+/// Resolve the frozen model only for requests without a saved response. Startup failures pause the run.
+pub async fn execute_run_with_model(
+    session_directory: PathBuf,
+    id: uuid::Uuid,
+    connect: impl AsyncFn(&ModelSnapshot) -> RunResult<ProviderConnection>,
     mut on_checkpoint: impl FnMut(RunSnapshot),
 ) -> RunResult<RunSnapshot> {
-    let store = RunStore::new(&request.session_directory);
+    let store = RunStore::new(session_directory);
     let startup = store.clone();
-    let id = request.run_id;
     let (_lock, mut snapshot) = tokio::task::spawn_blocking(move || {
         let lock = startup.write_lock(id)?;
         Ok::<_, RunError>((lock, startup.load(id)?))
@@ -141,13 +167,7 @@ pub async fn execute_run(
         }
     }
     snapshot.checkpoint.error = None;
-    let result = stages(
-        &store,
-        &request.providers,
-        &mut snapshot,
-        &mut on_checkpoint,
-    )
-    .await;
+    let result = stages(&store, &connect, &mut snapshot, &mut on_checkpoint).await;
     if let Err(error) = result {
         snapshot.checkpoint.stage = RunStage::Paused;
         snapshot.checkpoint.error = Some(error.to_string());
@@ -159,14 +179,14 @@ pub async fn execute_run(
 
 async fn stages(
     store: &RunStore,
-    providers: &[ProviderConnection],
+    connect: &impl AsyncFn(&ModelSnapshot) -> RunResult<ProviderConnection>,
     snapshot: &mut RunSnapshot,
     callback: &mut impl FnMut(RunSnapshot),
 ) -> RunResult<()> {
     let directory = store.session_directory.clone();
     let evidence = snapshot.checkpoint.evidence.clone();
     tokio::task::spawn_blocking(move || verify_sources(&directory, &evidence)).await??;
-    run_pending(store, providers, snapshot, JobKind::Scan, callback).await?;
+    run_pending(store, connect, snapshot, JobKind::Scan, callback).await?;
     if !snapshot
         .checkpoint
         .jobs
@@ -187,11 +207,11 @@ async fn stages(
         )?);
         publish(store, snapshot, callback).await?;
     }
-    run_pending(store, providers, snapshot, JobKind::Consolidate, callback).await?;
+    run_pending(store, connect, snapshot, JobKind::Consolidate, callback).await?;
     results::assess(snapshot);
     recheck::queue_automatic(snapshot);
     publish(store, snapshot, callback).await?;
-    run_pending(store, providers, snapshot, JobKind::Recheck, callback).await?;
+    run_pending(store, connect, snapshot, JobKind::Recheck, callback).await?;
     results::assess(snapshot);
     snapshot.checkpoint.stage = RunStage::Ready;
     publish(store, snapshot, callback).await
@@ -199,7 +219,7 @@ async fn stages(
 
 async fn run_pending(
     store: &RunStore,
-    providers: &[ProviderConnection],
+    connect: &impl AsyncFn(&ModelSnapshot) -> RunResult<ProviderConnection>,
     snapshot: &mut RunSnapshot,
     kind: JobKind,
     callback: &mut impl FnMut(RunSnapshot),
@@ -221,7 +241,7 @@ async fn run_pending(
         snapshot.checkpoint.jobs[index].state = JobState::Running;
         publish(store, snapshot, callback).await?;
         let job = snapshot.checkpoint.jobs[index].clone();
-        let result = execute_job(store, providers, snapshot, &job).await;
+        let result = execute_job(store, connect, snapshot, &job).await;
         match result {
             Ok(response) => {
                 snapshot.responses.push(response);
@@ -242,7 +262,7 @@ async fn run_pending(
 }
 async fn execute_job(
     store: &RunStore,
-    providers: &[ProviderConnection],
+    connect: &impl AsyncFn(&ModelSnapshot) -> RunResult<ProviderConnection>,
     snapshot: &RunSnapshot,
     job: &JobRecord,
 ) -> RunResult<SavedResponse> {
@@ -254,22 +274,14 @@ async fn execute_job(
     {
         return Ok(response);
     }
-    let matching = providers
-        .iter()
-        .filter(|provider| provider.id == snapshot.inputs.model.provider.id)
-        .collect::<Vec<_>>();
-    let [provider] = matching.as_slice() else {
-        return Err(RunError::Invalid(
-            "Selected provider is missing or duplicated".into(),
-        ));
-    };
     let preparation_store = store.clone();
     let state = snapshot.clone();
     let request = job.clone();
     let prepared =
         tokio::task::spawn_blocking(move || jobs::prepare(&preparation_store, &state, &request))
             .await??;
-    let response = jobs::complete(snapshot, job, provider, prepared).await?;
+    let provider = connect(&snapshot.inputs.model).await?;
+    let response = jobs::complete(snapshot, job, &provider, prepared).await?;
     let storage = store.clone();
     let state = snapshot.clone();
     let request = job.clone();

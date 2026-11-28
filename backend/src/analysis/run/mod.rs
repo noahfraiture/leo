@@ -14,7 +14,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-pub use engine::{CreateRun, ExecuteRun, create_run, execute_run};
+pub use engine::{CreateRun, ExecuteRun, create_run, execute_run, execute_run_with_model};
 pub use error::{RunError, RunResult};
 pub use inbox::InboxRun;
 pub use legacy::ArchivedRun;

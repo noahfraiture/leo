@@ -89,6 +89,22 @@ fn repeated_reader_does_not_masquerade_as_an_independent_reader() {
 }
 
 #[test]
+fn owned_runtime_uses_one_saved_identity_across_ephemeral_ports() {
+    let preset = crate::runtime::ModelPreset::FastPreview;
+    let mut live = ProviderConnection {
+        id: crate::runtime::ModelPreset::PROVIDER_ID.into(),
+        name: "Leo local runtime".into(),
+        ..provider()
+    };
+    for address in ["http://127.0.0.1:49151/v1", "http://127.0.0.1:52907/v1/"] {
+        live.base_url = address.into();
+        assert_eq!(live.snapshot().unwrap(), preset.snapshot().provider);
+    }
+    live.base_url = "https://example.com/v1".into();
+    assert!(matches!(live.snapshot(), Err(Error::InvalidEndpoint)));
+}
+
+#[test]
 fn duplicate_selected_provider_is_not_resolved_arbitrarily() {
     assert!(matches!(
         profile().resolve(&[provider(), provider()]),

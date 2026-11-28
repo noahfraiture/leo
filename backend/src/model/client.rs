@@ -82,11 +82,21 @@ impl ModelClient {
         if request_timeout.is_zero() {
             return Err(Error::InvalidRequest);
         }
-        let client = openai::Client::builder()
+        let builder = openai::Client::builder()
             .api_key(provider.api_key.clone())
-            .base_url(snapshot.base_url)
-            .build()
-            .map_err(|_| Error::ClientConfiguration)?;
+            .base_url(provider.base_url.trim().trim_end_matches('/'));
+        let client = if provider.id == crate::runtime::ModelPreset::PROVIDER_ID {
+            // Keep private recording frames on the managed loopback socket even on a proxied machine.
+            let http = reqwest::Client::builder()
+                .no_proxy()
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .map_err(|_| Error::ClientConfiguration)?;
+            builder.http_client(http).build()
+        } else {
+            builder.build()
+        }
+        .map_err(|_| Error::ClientConfiguration)?;
         let transport = match snapshot.transport {
             Transport::Responses => {
                 ClientTransport::Responses(client.completion_model(profile.model.clone()))
