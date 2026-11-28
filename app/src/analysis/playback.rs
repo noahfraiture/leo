@@ -1,227 +1,139 @@
-use backend::{
-    analysis::{RunStore, prepare_playback},
-    exercise::preview_reference_bytes,
-};
-use base64::{Engine, engine::general_purpose::STANDARD};
+//! Resolve a bounded portion of each participating camera on the frozen recording timeline.
+use backend::analysis::{PlaybackRecordings, RecordingSource, RunStore};
 use dioxus::prelude::*;
+use serde::Serialize;
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 use uuid::Uuid;
 
+use super::AnalysisContext;
 use crate::media::MediaRegistry;
 
-use super::AnalysisContext;
-
-/// Resolve a registered candidate citation to a short playable clip. Slow older requests stay hidden.
-pub fn open_evidence(
-    mut context: AnalysisContext,
-    media: MediaRegistry,
-    session_id: Uuid,
-    run_id: Uuid,
-    frame_id: String,
-    before_ms: u64,
-    after_ms: u64,
-) {
-    let request_id = Uuid::new_v4();
-    let (directory, manifest) = {
-        let mut page = context.state.write();
-        let Some(session) = page.sessions.get_mut(&session_id) else {
-            return;
-        };
-        let Some(entry) = session.runs.get_mut(&run_id) else {
-            return;
-        };
-        // Repeated citation clicks must not launch duplicate hash reads and conversions.
-        if entry.playback.loading
-            && entry.playback.frame_id.as_ref() == Some(&frame_id)
-            && entry.playback.before_ms == before_ms
-            && entry.playback.after_ms == after_ms
-        {
-            return;
-        }
-        entry.playback.frame_id = Some(frame_id.clone());
-        entry.playback.request_id = Some(request_id);
-        entry.playback.before_ms = before_ms;
-        entry.playback.after_ms = after_ms;
-        entry.playback.clip = None;
-        entry.playback.url = None;
-        entry.playback.loading = true;
-        entry.playback.error = None;
-        (
-            session.directory.clone(),
-            entry.snapshot.checkpoint.evidence.clone(),
-        )
-    };
-    dioxus::dioxus_core::spawn_forever(async move {
-        let result = tokio::task::spawn_blocking(move || {
-            let cache = RunStore::new(&directory)
-                .directory(run_id)
-                .map_err(|error| error.to_string())?
-                .join("cache/playback");
-            let clip = prepare_playback(
-                &directory, &manifest, &frame_id, before_ms, after_ms, &cache,
-            )
-            .map_err(|error| error.to_string())?;
-            let url = media.register(clip.file.clone())?;
-            Ok::<_, String>((clip, url))
-        })
-        .await
-        .map_err(|_| "Playback preparation could not finish.".to_owned())
-        .and_then(|result| result);
-        if let Some(entry) = context
-            .state
-            .write()
-            .sessions
-            .get_mut(&session_id)
-            .and_then(|session| session.runs.get_mut(&run_id))
-        {
-            if entry.playback.request_id != Some(request_id) {
-                return;
-            }
-            entry.playback.loading = false;
-            match result {
-                Ok((clip, url)) => {
-                    entry.playback.clip = Some(clip);
-                    entry.playback.url = Some(url);
-                }
-                Err(error) => entry.playback.error = Some(error),
-            }
-        }
-    });
+/// One issued seek pauses the transport and aligns all mounted angles to the recording time.
+pub fn seek_playback(mut context: AnalysisContext, session_id: Uuid, run_id: Uuid, at_ms: u64) {
+    if let Some(entry) = context
+        .state
+        .write()
+        .sessions
+        .get_mut(&session_id)
+        .and_then(|s| s.runs.get_mut(&run_id))
+        .filter(|r| r.available)
+    {
+        entry.playback_seek = Some((
+            Uuid::new_v4(),
+            at_ms.min(entry.snapshot.checkpoint.evidence.duration_ms),
+        ));
+    }
 }
 
-/// Thumbnails come from this run's frozen reference copies, never the currently edited library.
-pub fn load_references(mut context: AnalysisContext, session_id: Uuid, run_id: Uuid) {
-    let (directory, references) = {
-        let mut page = context.state.write();
-        let Some(session) = page.sessions.get_mut(&session_id) else {
-            return;
-        };
-        let Some(entry) = session.runs.get_mut(&run_id) else {
-            return;
-        };
-        if entry.references_loading
-            || entry.reference_previews.len() == entry.snapshot.inputs.exercise.references.len()
-        {
-            return;
+/// Recording layout for a mounted player. Seeks only need segment identities and timing.
+pub struct PlaybackSource {
+    directory: PathBuf,
+    recordings: Arc<PlaybackRecordings>,
+    run_id: Uuid,
+    session_start_utc_ms: i64,
+    pub duration_ms: u64,
+    pub cameras: BTreeMap<u32, Vec<RecordingSource>>,
+}
+
+impl PlaybackSource {
+    /// A window fits within the bounded FFmpeg derivative budget. Gaps stay on the same clock.
+    pub const WINDOW_MS: u64 = 30_000;
+
+    /// Includes every participating camera, including an angle with no surviving segments.
+    pub fn from_run(context: AnalysisContext, session_id: Uuid, run_id: Uuid) -> Option<Self> {
+        let state = context.state.peek();
+        let session = state.sessions.get(&session_id)?;
+        let entry = session.runs.get(&run_id).filter(|r| r.available)?;
+        let manifest = &entry.snapshot.checkpoint.evidence;
+        let mut cameras: BTreeMap<_, Vec<_>> = manifest
+            .eligible_periods
+            .iter()
+            .map(|period| (period.camera_id, Vec::new()))
+            .collect();
+        for segment in &manifest.sources {
+            if let Some(camera) = cameras.get_mut(&segment.camera_id) {
+                camera.push(segment.clone());
+            }
         }
-        entry.references_loading = true;
-        entry.reference_error = None;
-        (
-            session.directory.clone(),
-            entry.snapshot.inputs.exercise.references.clone(),
-        )
-    };
-    let expected_directory = directory.clone();
-    dioxus::dioxus_core::spawn_forever(async move {
-        let result = tokio::task::spawn_blocking(move || {
-            let store = RunStore::new(directory);
-            let snapshot = store.load(run_id).map_err(|error| error.to_string())?;
-            let mut previews = std::collections::BTreeMap::new();
-            for reference in references {
-                let original = store
-                    .read_reference(&snapshot, reference.image.id)
-                    .map_err(|error| error.to_string())?;
-                let preview =
-                    preview_reference_bytes(&original, 320).map_err(|error| error.to_string())?;
-                previews.insert(
-                    reference.image.id,
-                    format!("data:image/png;base64,{}", STANDARD.encode(preview.png)),
+        Some(Self {
+            directory: session.directory.clone(),
+            recordings: session.recordings.clone(),
+            run_id,
+            session_start_utc_ms: manifest.session_start_utc_ms,
+            duration_ms: manifest.duration_ms,
+            cameras,
+        })
+    }
+
+    /// Slow media I/O runs outside the desktop event loop. A damaged angle leaves the others usable.
+    pub async fn prepare(
+        self: Arc<Self>,
+        start_ms: u64,
+        camera_ids: Vec<u32>,
+        media: MediaRegistry,
+    ) -> Result<BTreeMap<u32, CameraMedia>, String> {
+        tokio::task::spawn_blocking(move || {
+            let cache = RunStore::new(&self.directory)
+                .playback_cache(self.run_id)
+                .map_err(|err| err.to_string())?;
+            let end_ms = start_ms
+                .saturating_add(Self::WINDOW_MS)
+                .min(self.duration_ms);
+            let mut angles = BTreeMap::new();
+            for camera in camera_ids {
+                let Some(segments) = self.cameras.get(&camera) else {
+                    continue;
+                };
+                let clips = self
+                    .recordings
+                    .prepare_camera(
+                        &self.directory,
+                        self.session_start_utc_ms,
+                        segments,
+                        start_ms..end_ms,
+                        &cache,
+                    )
+                    .map_err(|err| err.to_string())
+                    .and_then(|clips| {
+                        clips
+                            .into_iter()
+                            .map(|clip| {
+                                Ok(PlayableSegment {
+                                    start_ms: clip.session_start_ms,
+                                    end_ms: clip.session_start_ms + clip.duration_ms,
+                                    url: media.register(clip.file)?,
+                                })
+                            })
+                            .collect()
+                    });
+                angles.insert(
+                    camera,
+                    match clips {
+                        Ok(clips) => CameraMedia::Clips(clips),
+                        Err(message) => CameraMedia::Error(message),
+                    },
                 );
             }
-            Ok::<_, String>(previews)
+            Ok(angles)
         })
         .await
-        .map_err(|_| "Reference images could not load.".to_owned())
-        .and_then(|result| result);
-        if let Some(entry) = context
-            .state
-            .write()
-            .sessions
-            .get_mut(&session_id)
-            .filter(|session| session.directory == expected_directory)
-            .and_then(|session| session.runs.get_mut(&run_id))
-        {
-            entry.references_loading = false;
-            match result {
-                Ok(previews) => entry.reference_previews = previews,
-                Err(error) => entry.reference_error = Some(error),
-            }
-        }
-    });
+        .map_err(|_| "Playback preparation could not finish.".to_string())?
+    }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use dioxus::dioxus_core::NoOpMutations;
-    use std::{cell::RefCell, rc::Rc};
+/// Prepared clips or a loading failure for a single camera.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CameraMedia {
+    Clips(Vec<PlayableSegment>),
+    Error(String),
+}
 
-    fn root(holder: Rc<RefCell<Option<AnalysisContext>>>) -> Element {
-        super::super::use_analysis_context();
-        *holder.borrow_mut() = Some(use_context::<AnalysisContext>());
-        rsx! {}
-    }
-
-    #[test]
-    fn playback_preparation_reuses_only_an_identical_pending_request() {
-        for (frame, before, after, loading, duplicate) in [
-            ("candidate-1", 5000, 10000, true, true),
-            ("candidate-2", 5000, 10000, true, false),
-            ("candidate-1", 15000, 10000, true, false),
-            ("candidate-1", 5000, 20000, true, false),
-            ("candidate-1", 5000, 10000, false, false),
-        ] {
-            let holder = Rc::new(RefCell::new(None));
-            let mut dom = VirtualDom::new_with_props(root, holder.clone());
-            dom.rebuild(&mut NoOpMutations);
-            let mut context = holder.borrow().unwrap();
-            let session_id = Uuid::new_v4();
-            let run_id = Uuid::new_v4();
-            let original_request = Uuid::new_v4();
-            dom.in_runtime(|| {
-                let mut page = context.state.write();
-                page.apply_snapshot(super::super::test_snapshot(
-                    session_id,
-                    run_id,
-                    backend::analysis::RunStage::Ready,
-                ));
-                let playback = &mut page
-                    .sessions
-                    .get_mut(&session_id)
-                    .unwrap()
-                    .runs
-                    .get_mut(&run_id)
-                    .unwrap()
-                    .playback;
-                playback.frame_id = Some("candidate-1".into());
-                playback.request_id = Some(original_request);
-                playback.before_ms = 5000;
-                playback.after_ms = 10000;
-                playback.loading = loading;
-                playback.error = (!loading).then(|| "Previous attempt failed".into());
-            });
-
-            // Inspect admission before polling root tasks; no media or model I/O is needed.
-            dom.in_runtime(|| {
-                open_evidence(
-                    context,
-                    MediaRegistry::default(),
-                    session_id,
-                    run_id,
-                    frame.into(),
-                    before,
-                    after,
-                )
-            });
-
-            let page = context.state.read();
-            let playback = &page.sessions[&session_id].runs[&run_id].playback;
-            assert_eq!(
-                playback.request_id == Some(original_request),
-                duplicate,
-                "frame={frame}, before={before}, after={after}, loading={loading}"
-            );
-            assert!(playback.loading);
-            assert!(playback.error.is_none());
-        }
-    }
+/// Half-open recording interval and its webview-registered MP4.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayableSegment {
+    start_ms: u64,
+    end_ms: u64,
+    url: String,
 }

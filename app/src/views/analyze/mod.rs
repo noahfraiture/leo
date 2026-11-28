@@ -6,6 +6,8 @@ mod configuration;
 mod correction;
 mod evaluation;
 mod evidence;
+mod footage;
+mod references;
 #[cfg(test)]
 #[path = "tests/findings.rs"]
 mod findings_tests;
