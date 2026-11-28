@@ -481,19 +481,10 @@ fn desktop_settings_file_is_strict_private_and_complete() {
     let bytes = fs::read(&path).expect("read desktop settings");
     assert!(bytes.ends_with(b"\n"), "settings should end with a newline");
     let settings: Value = serde_json::from_slice(&bytes).expect("parse desktop settings");
-    let workflow = &settings["workflow"];
-    let providers: Vec<backend::model::ProviderConnection> =
-        serde_json::from_value(workflow["providers"].clone()).unwrap();
-    let models: Vec<backend::model::ModelProfile> =
-        serde_json::from_value(workflow["models"].clone()).unwrap();
-    let sets: Vec<backend::model::ModelSet> =
-        serde_json::from_value(workflow["modelSets"].clone()).unwrap();
-    assert_eq!(settings["schemaVersion"], 5);
+    assert_eq!(settings["schemaVersion"], 6);
     assert_eq!(settings["cameras"].as_array().unwrap().len(), 2);
-    assert_eq!(settings.as_object().unwrap().len(), 7);
-    assert_eq!(providers[0].base_url, mock_base_url);
-    assert_eq!(models[0].image_limit, 10);
-    assert!(sets[0].resolve(&models, &providers).is_ok());
+    assert_eq!(settings["workflow"], json!({"preset": "standard"}));
+    assert!(!String::from_utf8_lossy(&bytes).contains("local-e2e-key"));
     assert!(
         settings
             .get("dataRoot")

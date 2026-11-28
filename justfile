@@ -45,7 +45,7 @@ test-e2e: css
     LEO_E2E_REAL_OPENAI=0 LEO_RUN_PAID_OPENAI_TEST=0 nix develop --command cargo test -p camera --features desktop-e2e --test desktop_e2e editing::desktop_preparation_publishes_the_selected_clip_caption_and_answer -- --ignored --exact --nocapture --test-threads=1
     LEO_E2E_REAL_OPENAI=0 LEO_RUN_PAID_OPENAI_TEST=0 nix develop --command cargo test -p camera --features desktop-e2e --test desktop_e2e settings::desktop_settings_typing_survives_delayed_render_and_camera_selection -- --ignored --exact --nocapture --test-threads=1
     LEO_E2E_REAL_OPENAI=0 LEO_RUN_PAID_OPENAI_TEST=0 nix develop --command cargo test -p camera --features desktop-e2e --test desktop_e2e settings::desktop_camera_events_keep_the_other_camera_intact -- --ignored --exact --nocapture --test-threads=1
-    LEO_E2E_REAL_OPENAI=0 LEO_RUN_PAID_OPENAI_TEST=0 nix develop --command cargo test -p camera --features desktop-e2e --test desktop_e2e settings::desktop_legacy_reader_events_stay_with_their_model -- --ignored --exact --nocapture --test-threads=1
+    LEO_E2E_REAL_OPENAI=0 LEO_RUN_PAID_OPENAI_TEST=0 nix develop --command cargo test -p camera --features desktop-e2e --test desktop_e2e settings::desktop_analysis_preset_applies_on_save_and_survives_restart -- --ignored --exact --nocapture --test-threads=1
 
 # Run all three real-OpenAI checks only after explicit caller opt-in.
 test-paid:

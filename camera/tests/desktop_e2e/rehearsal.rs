@@ -4,47 +4,6 @@ use super::*;
 use std::path::PathBuf;
 
 #[test]
-#[ignore = "requires a macOS GUI session and a new LEO_E2E_OUTPUT_DIR"]
-fn desktop_profiles_save_and_reload() {
-    assert!(env::var_os("LEO_E2E_OUTPUT_DIR").is_some());
-    let root = real_openai_root();
-    let data = root.join("data");
-    fs::create_dir(&data).unwrap();
-    let mock = MockOpenAi::start();
-    let settings = write_desktop_settings(
-        &root,
-        &data,
-        [
-            "127.0.0.1:1".parse().unwrap(),
-            "127.0.0.1:2".parse().unwrap(),
-        ],
-        5,
-        "local-profiles",
-        "local-profiles",
-        Some(&format!("http://{}/v1", mock.address)),
-    );
-    // No cameras or capture are needed to validate profile persistence.
-    let mut config: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
-    config["cameras"] = json!([]);
-    fs::write(&settings, serde_json::to_vec_pretty(&config).unwrap()).unwrap();
-    for scenario in ["save-profiles", "reload-profiles"] {
-        let logs = root.join(scenario);
-        fs::create_dir(&logs).unwrap();
-        let ready = logs.join("driver-ready");
-        let result = logs.join("driver-result");
-        let mut app = start_desktop_app(&settings, &ready, &result, scenario, true, &logs);
-        let message = wait_for_desktop_result(&mut app, &ready, &result);
-        assert!(message.starts_with("ok\n"), "{message}");
-    }
-    let saved: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
-    assert_eq!(saved["workflow"]["execution"]["memoryBudgetMib"], 4096);
-    assert_eq!(saved["workflow"]["execution"]["maxConcurrentJobs"], 3);
-
-    assert_eq!(saved["workflow"]["models"][0]["imageLimit"], 24);
-    assert!(mock.requests.lock().unwrap().is_empty());
-}
-
-#[test]
 #[ignore = "takes 15 minutes; requires LEO_DESKTOP_E2E_REHEARSAL=1 and a new LEO_E2E_OUTPUT_DIR"]
 fn desktop_capture_rehearsal() {
     assert_eq!(env::var("LEO_DESKTOP_E2E_REHEARSAL").as_deref(), Ok("1"));

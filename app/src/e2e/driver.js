@@ -57,15 +57,10 @@ const openAnalysis = async () => {
     await waitFor(() => enabled("analysis-evaluate-tab"), "Analyze navigation tabs");
 };
 
-const openSettings = async (...sections) => {
+const openSettings = async () => {
     (await waitFor(() => Array.from(document.querySelectorAll("a"))
         .find((link) => link.textContent.trim() === "Settings"), "Settings navigation")).click();
     await waitFor(() => document.getElementById("application-settings-title"), "settings form");
-    for (const name of sections) {
-        const section = await waitFor(() => document.getElementById("settings-" + name), name + " settings");
-        if (!section.open) section.querySelector("summary").click();
-        await waitFor(() => section.open, name + " settings expanded");
-    }
 };
 
 const configureExercise = async (twoCriteria = false) => {
@@ -348,21 +343,18 @@ const recordingRehearsal = async () => {
     return "ok\n15-minute recording and two subsequent sessions completed";
 };
 
-const profileSettings = async (save) => {
-    await openSettings("models", "resources");
-    await waitFor(() => document.getElementById("settings-log-level")?.value === "info", "initial log-level selection");
+const presetSettings = async (save) => {
+    await openSettings();
+    const fast = await waitFor(() => document.getElementById("settings-preset-fast-preview"), "Fast preview preset");
     if (save) {
-        await input(document.getElementById("workflow-policy-memory"), "4096");
-        await input(document.getElementById("workflow-policy-concurrent"), "3");
-        await input(document.querySelector('[id^="workflow-"][id$="-images"]'), "24");
-        (await waitFor(() => button("Save settings"), "save settings")).click();
-        await waitFor(() => document.body.innerText.includes("Settings saved."), "saved confirmation");
+        await waitFor(() => document.getElementById("settings-preset-standard").checked, "Standard preset selected initially");
+        fast.click();
+        await waitFor(() => document.body.innerText.includes("Unsaved changes"), "preset selected");
+        button("Save settings").click();
+        await waitFor(() => document.body.innerText.includes("Settings saved. New work uses Fast preview."), "preset applied");
     }
-    for (const [id, expected] of Object.entries({"workflow-policy-memory": "4096", "workflow-policy-concurrent": "3"})) {
-        await waitFor(() => document.getElementById(id)?.value === expected, `persisted ${id}`);
-    }
-    await waitFor(() => document.querySelector('[id^="workflow-"][id$="-images"]')?.value === "24", "persisted model image capacity");
-    return `ok\nprofiles ${save ? "saved" : "reloaded"} through the desktop settings form`;
+    await waitFor(() => fast.checked, "saved Fast preview selection");
+    return "ok\nFast preview selected";
 };
 
 const typeAcrossDelayedRender = async (field, text = "abc") => {
@@ -399,15 +391,13 @@ const typeAcrossDelayedRender = async (field, text = "abc") => {
 
 
 const settingsText = async () => {
-    await openSettings("connections", "models", "resources", "legacy-sets");
+    await openSettings();
     const failures = [];
     const check = async (field, label, text = "abc") => {
         const actual = await typeAcrossDelayedRender(field, text);
         if (actual !== text) failures.push(`${label}: ${actual}`);
         return actual;
     };
-    const fieldFor = (label) => Array.from(document.querySelectorAll("label"))
-        .find((element) => element.textContent.trim() === label)?.querySelector("input");
     const cameraButton = (id) => Array.from(document.querySelectorAll('section[aria-labelledby="settings-cameras-title"] button'))
         .find((candidate) => candidate.textContent.includes(`Camera ID ${id}`));
     const firstName = await check(await waitFor(() => document.getElementById("camera-1-name"), "first camera name"), "camera name");
@@ -424,32 +414,19 @@ const settingsText = async () => {
     cameraButton(1).click();
     await waitFor(() => document.getElementById("camera-1-name")?.value === firstName, "first camera's retained edit", 5000);
     await check(document.getElementById("settings-recorder-timeout"), "recorder timeout", "123");
-    for (const label of ["Connection name", "Server address", "Display name", "Model identifier", "Set name"]) {
-        const field = fieldFor(label);
-        const original = field.value;
-        await check(field, label);
-        if (label === "Server address") await input(field, original);
-    }
-    await check(document.getElementById("provider-fixture-key"), "local fixture credential");
-    for (const id of ["workflow-fixture-memory", "workflow-fixture-images", "workflow-fixture-tokens",
-        "workflow-policy-memory", "workflow-policy-concurrent", "workflow-policy-per-model",
-        "workflow-policy-timeout", "workflow-policy-span", "workflow-policy-overlap"]) {
-        const field = document.getElementById(id);
-        const original = field.value;
-        await check(field, id, "123");
-        if (!id.endsWith("-images") && !id.endsWith("-tokens")) await input(field, original);
-    }
     if (failures.length) throw new Error(`Older renders replaced Settings typing: ${failures.join("; ")}`);
     (await waitFor(() => button("Save settings"), "typed settings ready to save")).click();
     await waitFor(() => document.body.innerText.includes("Settings saved."), "typed settings saved");
     const settingsPage = document.querySelector("main");
-    settingsPage.scrollTop = settingsPage.scrollHeight;
-    await waitFor(() => settingsPage.scrollTop > 0, "scrolled Settings form");
+    if (settingsPage.scrollHeight > settingsPage.clientHeight) {
+        settingsPage.scrollTop = settingsPage.scrollHeight;
+        await waitFor(() => settingsPage.scrollTop > 0, "scrolled Settings form");
+    }
     await openAnalysis();
     await waitFor(() => document.querySelector("main").scrollTop === 0, "Analyze opens at its heading");
-    await openSettings("models");
+    await openSettings();
     await waitFor(() => document.getElementById("camera-1-name")?.value === "abc"
-        && document.getElementById("workflow-fixture-images")?.value === "123", "saved Settings drafts restored after navigation");
+        && document.getElementById("settings-recorder-timeout")?.value === "123", "saved Settings drafts restored after navigation");
     return "ok\nSettings typing survived delayed rendering, camera selection restored its own draft, and edits were saved";
 };
 
@@ -472,33 +449,6 @@ const queuedCameraEvents = async () => {
     return "ok\nQueued removal and input affected only the intended camera; the remaining camera stayed editable and saved";
 };
 
-const queuedModelSetEvents = async () => {
-    await openSettings("models", "legacy-sets");
-    const readers = () => Array.from(document.querySelectorAll("fieldset"))
-        .find((field) => field.querySelector("legend")?.textContent === "Independent readers");
-    const oldReader = await waitFor(() => readers()?.querySelector('input[type="checkbox"]'), "first legacy reader");
-    const remove = Array.from(document.querySelectorAll("button"))
-        .find((candidate) => candidate.textContent.trim() === "Remove model");
-    remove.click();
-    remove.click();
-    const remaining = await waitFor(() => {
-        const fields = readers()?.querySelectorAll('input[type="checkbox"]');
-        return fields?.length === 1 && !fields[0].checked ? fields[0] : null;
-    }, "remaining unassigned model");
-    oldReader.checked = true;
-    oldReader.dispatchEvent(new Event("change", { bubbles: true }));
-    await sleep(150);
-    if (readers().querySelector('input[type="checkbox"]').checked) {
-        throw new Error("A removed model's checkbox assigned the surviving model");
-    }
-    remaining.checked = true;
-    remaining.dispatchEvent(new Event("change", { bubbles: true }));
-    (await waitFor(() => button("Save settings"), "legacy assignment ready to save")).click();
-    await waitFor(() => document.body.innerText.includes("Settings saved."), "legacy assignment saved");
-    return "ok\nLegacy reader changes remain attached to their model";
-};
-
-
 await (async () => {
     await verifyPreviewReaderLifecycle(previewReaderProgram);
     if (scenario === "complete-analysis") {
@@ -507,16 +457,14 @@ await (async () => {
         dioxus.send(await settingsText());
     } else if (scenario === "camera-events") {
         dioxus.send(await queuedCameraEvents());
-    } else if (scenario === "model-set-events") {
-        dioxus.send(await queuedModelSetEvents());
     } else if (scenario === "analysis-recovery") {
         dioxus.send(await recoverAnalysis());
     } else if (scenario === "record-without-preview") {
         dioxus.send(await recordWithoutPreview());
     } else if (scenario === "recording-rehearsal") {
         dioxus.send(await recordingRehearsal());
-    } else if (scenario === "save-profiles" || scenario === "reload-profiles") {
-        dioxus.send(await profileSettings(scenario === "save-profiles"));
+    } else if (scenario === "save-preset" || scenario === "reload-preset") {
+        dioxus.send(await presetSettings(scenario === "save-preset"));
     } else if (scenario === "analyze-existing") {
         await configureExercise();
         await beginAnalysis();
