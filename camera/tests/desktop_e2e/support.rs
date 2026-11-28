@@ -162,6 +162,16 @@ pub fn real_openai_root() -> PathBuf {
 }
 
 pub fn start_camera(name: &'static str, fixture: &Path, logs: &Path) -> (SocketAddr, ProcessGuard) {
+    let (rtsp, _, camera) = start_camera_with_control(name, fixture, logs);
+    (rtsp, camera)
+}
+
+/// Also return the control origin for scenarios that operate the mock lens.
+pub fn start_camera_with_control(
+    name: &'static str,
+    fixture: &Path,
+    logs: &Path,
+) -> (SocketAddr, SocketAddr, ProcessGuard) {
     let (http_address, rtsp_address) = reserve_addresses();
     let mut command = Command::new(env!("CARGO_BIN_EXE_camera"));
     command
@@ -176,7 +186,7 @@ pub fn start_camera(name: &'static str, fixture: &Path, logs: &Path) -> (SocketA
     }
     let mut camera = ProcessGuard::spawn(name, &mut command, logs);
     wait_for_health(&mut camera, http_address);
-    (rtsp_address, camera)
+    (rtsp_address, http_address, camera)
 }
 
 pub fn start_desktop_app(

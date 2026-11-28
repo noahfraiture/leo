@@ -335,6 +335,15 @@ const recordWithoutPreview = async () => {
     await dioxus.recv();
     (await waitFor(() => button("Include in analysis"), "participation control")).click();
     await waitFor(() => document.body.innerText.includes("Participation changes could not be saved"), "metadata write failure");
+    const selectCamera = (name) => document.querySelector(`button[aria-label="Select ${name}"]`);
+    selectCamera("Salon 2").click();
+    const zoomIn = await waitFor(() => document.querySelector('button[aria-label="Zoom in on Salon 2"]:enabled'), "camera zoom after metadata failure");
+    zoomIn.click();
+    selectCamera("Salon 1").click();
+    await waitFor(() => document.querySelector('button[aria-label="Zoom in on Salon 1"]:enabled'), "independent zoom on first camera");
+    await sleep(2000); // Capture the tighter framing before reversing the step.
+    selectCamera("Salon 2").click();
+    (await waitFor(() => document.querySelector('button[aria-label="Zoom out on Salon 2"]:enabled'), "second camera zoom out")).click();
     await sleep(3000);
     if (document.querySelectorAll('[aria-label$="recorder status: Recording"]').length !== 2) {
         throw new Error("Metadata failure interrupted camera recording");

@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 
 #[path = "desktop_e2e/support.rs"]
 mod support;
+#[path = "support/zoom_fixture.rs"]
+mod zoom_fixture;
 
 #[path = "desktop_e2e/workflow_mock.rs"]
 mod workflow_mock;
@@ -433,8 +435,11 @@ fn desktop_recording_remains_usable_without_preview() {
     let data_root = root.path().join("data");
     fs::create_dir(&data_root).expect("create E2E data root");
 
-    let (camera_1_rtsp, mut camera_1) = start_camera("camera 1", &fixture("salon-1.mp4"), &logs);
-    let (camera_2_rtsp, mut camera_2) = start_camera("camera 2", &fixture("salon-2.mp4"), &logs);
+    let fixture = zoom_fixture::create(root.path());
+    let (camera_1_rtsp, http_1, mut camera_1) =
+        support::start_camera_with_control("camera 1", &fixture, &logs);
+    let (camera_2_rtsp, http_2, mut camera_2) =
+        support::start_camera_with_control("camera 2", &fixture, &logs);
     let mock_openai = MockOpenAi::start();
     let mock_base_url = format!("http://{}/v1", mock_openai.address);
     let settings_path = write_desktop_settings(
@@ -446,6 +451,17 @@ fn desktop_recording_remains_usable_without_preview() {
         "local-e2e-model",
         Some(&mock_base_url),
     );
+
+    let mut settings: Value = serde_json::from_slice(&fs::read(&settings_path).unwrap()).unwrap();
+    for (camera, address) in settings["cameras"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .zip([http_1, http_2])
+    {
+        camera["controlUrl"] = json!(format!("http://{address}"));
+    }
+    fs::write(&settings_path, serde_json::to_vec(&settings).unwrap()).unwrap();
 
     let driver_ready = root.path().join("driver-ready");
     let driver_result = root.path().join("driver-result");
@@ -486,18 +502,16 @@ fn desktop_recording_remains_usable_without_preview() {
     let retained =
         list_segments(&interrupted.join("recordings"), &[1, 2]).expect("probe retained video");
     assert_eq!(retained.len(), 2);
-    for segment in retained {
+    for camera_id in [1, 2] {
+        let segment = retained
+            .iter()
+            .find(|s| s.camera_id == camera_id)
+            .expect("retained segment for each camera");
         assert!(
             segment.end_utc_ms - segment.start_utc_ms >= 4500,
             "video must span the failure"
         );
-        let decoded = Command::new("ffmpeg")
-            .args(["-nostdin", "-v", "error", "-i"])
-            .arg(&segment.path)
-            .args(["-f", "null", "-"])
-            .output()
-            .expect("decode retained video");
-        assert!(decoded.status.success(), "retained video must be playable");
+        zoom_fixture::assert_framing(&segment.path, segment.camera_id == 2);
     }
     let sessions = catalog.sessions;
     assert_eq!(sessions.len(), 1, "expected one completed E2E session");
