@@ -1,0 +1,2007 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Leo · Exercise preparation and review</title>
+    <style>
+      :root {
+        --ink: #183530;
+        --muted: #526860;
+        --paper: #f7f7f0;
+        --card: #fffef9;
+        --b: #cbd3c7;
+        --green: #145744;
+        --soft: #e1eee1;
+        --gold: #f6ddb0;
+        --sans:
+          "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        --serif: "Iowan Old Style", Georgia, serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font: 15px/1.45 var(--sans);
+      }
+      header {
+        background: #163f35;
+        color: #fff;
+      }
+      .bar,
+      main {
+        width: min(1280px, calc(100% - 52px));
+        margin: auto;
+      }
+      .bar,
+      .row,
+      .spread,
+      .buttons {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .bar {
+        min-height: 60px;
+        gap: 22px;
+      }
+      .brand {
+        font-size: 26px;
+        font-weight: 800;
+        letter-spacing: -0.075em;
+      }
+      .bar nav {
+        display: flex;
+        gap: 4px;
+      }
+      .bar button {
+        border-color: transparent;
+        background: transparent;
+        color: #dcece2;
+      }
+      .bar button[aria-current="page"] {
+        background: #31594b;
+        color: white;
+      }
+      .bar .notes {
+        margin-left: auto;
+        border-color: #729484;
+      }
+      .bar .notes:hover {
+        background: #32574b;
+      }
+      .bar small {
+        color: #a6c3b2;
+      }
+      .spread {
+        justify-content: space-between;
+      }
+      main {
+        padding: 30px 0 45px;
+      }
+      .hero {
+        margin: 12px 0 24px;
+      }
+      .hero p {
+        max-width: 75ch;
+        margin-top: 8px;
+        color: var(--muted);
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font: 500 clamp(2.4rem, 4vw, 3.9rem)/1 var(--serif);
+        letter-spacing: -0.055em;
+      }
+      h2 {
+        font: 500 1.55rem/1.25 var(--serif);
+        letter-spacing: -0.035em;
+      }
+      h3 {
+        font-size: 1rem;
+      }
+      .k {
+        font:
+          650 0.72rem/1.5 ui-monospace,
+          monospace;
+        text-transform: uppercase;
+        letter-spacing: 0.085em;
+        color: var(--muted);
+      }
+      .hero .k {
+        margin-bottom: 6px;
+      }
+      button,
+      select,
+      input,
+      textarea {
+        font: inherit;
+        color: inherit;
+      }
+      button,
+      select,
+      .upload {
+        border: 1px solid var(--b);
+        border-radius: 7px;
+        padding: 7px 11px;
+        background: var(--card);
+        cursor: pointer;
+      }
+      button:hover,
+      .upload:hover {
+        border-color: #668776;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible,
+      summary:focus-visible,
+      textarea:focus-visible {
+        outline: 3px solid #bf793c;
+        outline-offset: 2px;
+      }
+      .primary {
+        background: var(--green);
+        color: white;
+        border-color: var(--green);
+        font-weight: 620;
+      }
+      .subtle {
+        border: 0;
+        background: transparent;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        color: var(--muted);
+        padding-left: 0;
+      }
+      .layout {
+        display: grid;
+        gap: 18px;
+        align-items: start;
+        grid-template-columns: minmax(0, 1.32fr) minmax(320px, 0.95fr);
+      }
+      .reviewlayout {
+        grid-template-columns: minmax(220px, 0.57fr) minmax(0, 1.52fr);
+      }
+      .panel {
+        padding: 19px;
+        background: var(--card);
+        border: 1px solid var(--b);
+        border-radius: 12px;
+        min-width: 0;
+      }
+      .panel + .panel,
+      .space {
+        margin-top: 14px;
+      }
+      .panelhead {
+        margin-bottom: 13px;
+      }
+      .scene {
+        position: relative;
+        background: #243e35;
+        border-radius: 9px;
+        overflow: hidden;
+      }
+      .scene canvas,
+      .scene video {
+        display: block;
+        width: 100%;
+        aspect-ratio: 16/9;
+        object-fit: contain;
+      }
+      .scene .stamp {
+        position: absolute;
+        left: 10px;
+        top: 10px;
+        background: #1a3029cf;
+        color: white;
+        font:
+          600 11px ui-monospace,
+          monospace;
+        padding: 4px 7px;
+        border-radius: 4px;
+      }
+      .time {
+        font:
+          600 0.82rem ui-monospace,
+          monospace;
+        white-space: nowrap;
+      }
+      .transport {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        align-items: center;
+        gap: 12px;
+        margin-top: 12px;
+      }
+      .transport input {
+        width: 100%;
+        accent-color: var(--green);
+      }
+      .hint,
+      .meta {
+        font-size: 0.83rem;
+        color: var(--muted);
+      }
+      .hint {
+        margin: 8px 0;
+      }
+      .list {
+        display: grid;
+        gap: 4px;
+      }
+      .item {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        text-align: left;
+        padding: 11px 9px;
+        border: 1px solid transparent;
+        border-bottom-color: #e1e5db;
+        border-radius: 5px;
+        background: transparent;
+      }
+      .item:hover {
+        background: #f1f4ec;
+      }
+      .item.active {
+        background: var(--soft);
+        border-color: #b9d3bd;
+      }
+      .item .text {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .text small {
+        display: block;
+        color: var(--muted);
+        font-size: 0.79rem;
+      }
+      .idx {
+        font:
+          600 0.79rem ui-monospace,
+          monospace;
+        color: var(--muted);
+      }
+      .pill {
+        display: inline-block;
+        background: var(--soft);
+        color: #24553d;
+        border-radius: 5px;
+        font-size: 0.75rem;
+        line-height: 1.3;
+        padding: 4px 7px;
+      }
+      .amber {
+        background: var(--gold);
+        color: #65451d;
+      }
+      .gray {
+        background: #e7eae4;
+        color: #47564c;
+      }
+      .editor {
+        padding-top: 14px;
+        margin-top: 12px;
+        border-top: 1px solid var(--b);
+      }
+      label.field {
+        display: grid;
+        gap: 5px;
+        font-weight: 650;
+        font-size: 0.84rem;
+        margin: 10px 0;
+      }
+      .field input,
+      .field textarea,
+      .field select,
+      textarea.wide {
+        width: 100%;
+        border: 1px solid var(--b);
+        border-radius: 6px;
+        background: white;
+        padding: 8px 10px;
+        font-weight: 400;
+      }
+      .field textarea,
+      textarea.wide {
+        resize: vertical;
+        min-height: 60px;
+      }
+      .buttons {
+        margin: 12px 0 0;
+      }
+      .mini {
+        font-size: 0.78rem;
+        padding: 5px 8px;
+      }
+      .clip {
+        border-left: 2px solid #689477;
+        padding: 5px 9px;
+        margin: 6px 0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .clip img {
+        width: 65px;
+        height: 42px;
+        object-fit: contain;
+      }
+      .clip button:last-child {
+        margin-left: auto;
+      }
+      .rangebox {
+        border: 1px dashed #acbcab;
+        border-radius: 8px;
+        padding: 10px;
+        margin-top: 10px;
+      }
+      .upload {
+        font-size: 0.83rem;
+        position: relative;
+        display: inline-block;
+      }
+      .upload input {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+        width: 100%;
+        cursor: pointer;
+      }
+      .upload:focus-within {
+        outline: 3px solid #bf793c;
+      }
+      details {
+        margin-top: 12px;
+        border-top: 1px solid var(--b);
+        padding-top: 10px;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 600;
+      }
+      .wide-panel {
+        max-width: 920px;
+      }
+      .session .item {
+        padding: 15px 10px;
+      }
+      .section-label {
+        margin: 15px 0 6px;
+      }
+      .cameraGrid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .cameraGrid.solo {
+        grid-template-columns: 1fr;
+      }
+      .cam button {
+        margin: 4px 0;
+        font-size: 0.76rem;
+        padding: 4px 7px;
+      }
+      .facts {
+        display: grid;
+        gap: 7px;
+        margin: 12px 0;
+      }
+      .facts div {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        border-bottom: 1px solid #e2e7de;
+        padding: 5px;
+      }
+      .meter {
+        height: 8px;
+        background: #dbe5da;
+        overflow: hidden;
+        border-radius: 4px;
+        margin: 13px 0;
+      }
+      .meter i {
+        display: block;
+        background: var(--green);
+        height: 100%;
+      }
+      .decision {
+        display: flex;
+        gap: 5px;
+        flex-wrap: wrap;
+        margin-top: 8px;
+      }
+      .decision button[aria-pressed="true"] {
+        background: var(--green);
+        color: white;
+      }
+      .notice {
+        color: #6e4819;
+        background: #fff0d2;
+        padding: 9px;
+        border-radius: 6px;
+      }
+      .refplayer {
+        max-width: 430px;
+        margin-top: 10px;
+      }
+      .note-status {
+        font-size: 0.85rem;
+        color: var(--green);
+        min-height: 1.3em;
+        margin-top: 8px;
+      }
+      dialog {
+        max-width: min(600px, 94vw);
+        width: 100%;
+        max-height: 85vh;
+        border: 1px solid var(--b);
+        border-radius: 12px;
+        padding: 20px;
+        background: var(--card);
+        color: var(--ink);
+      }
+      dialog::backdrop {
+        background: #142d24a8;
+      }
+      dialog li {
+        margin: 8px 0;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .drafttip {
+        border-left: 3px solid #b9c8ba;
+        padding-left: 9px;
+      }
+      .frameNote {
+        font-size: 0.75rem;
+        color: var(--muted);
+        margin-top: 16px;
+      }
+      .foot {
+        border-top: 1px solid var(--b);
+        margin-top: 25px;
+        padding: 13px 0;
+        color: var(--muted);
+        font-size: 0.8rem;
+      }
+      .summary {
+        margin-top: 18px;
+      }
+      .summary summary {
+        font-family: var(--serif);
+        font-size: 1.35rem;
+      }
+      .back {
+        font-size: 0.84rem;
+        margin-bottom: 4px;
+      }
+      .quick {
+        max-width: 760px;
+      }
+      .previewlink {
+        font-size: 0.85rem;
+        color: var(--green);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 850px) {
+        .layout,
+        .reviewlayout {
+          grid-template-columns: 1fr;
+        }
+        .bar,
+        main {
+          width: calc(100% - 28px);
+        }
+        .bar {
+          gap: 8px;
+        }
+        .bar small {
+          display: none;
+        }
+        .hero {
+          margin-top: 8px;
+        }
+        .panel {
+          padding: 14px;
+        }
+        .reviewlayout > .panel:first-child .list {
+          grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+        }
+        .reviewlayout .item {
+          flex-wrap: wrap;
+        }
+      }
+      @media (max-width: 480px) {
+        main {
+          padding-top: 17px;
+        }
+        .bar {
+          padding: 8px 0;
+          gap: 4px;
+        }
+        .bar button {
+          padding: 6px;
+          font-size: 0.83rem;
+        }
+        .bar .notes {
+          margin-left: auto;
+        }
+        .brand {
+          font-size: 21px;
+        }
+        .item {
+          flex-wrap: wrap;
+        }
+        .item .text {
+          min-width: 110px;
+        }
+        .cameraGrid {
+          grid-template-columns: 1fr;
+        }
+        .hero {
+          margin-bottom: 16px;
+        }
+        .spread {
+          align-items: start;
+        }
+        .panel .buttons button {
+          flex: 1;
+        }
+        .transport {
+          gap: 6px;
+        }
+        .time {
+          font-size: 0.74rem;
+        }
+      }
+      h4 {
+        font-size: 0.85rem;
+        margin: 12px 0 5px;
+      }
+      .object-image {
+        display: grid;
+        grid-template-columns: 76px 1fr;
+        gap: 12px;
+        padding: 8px 0;
+        align-items: center;
+      }
+      .object-image img {
+        width: 100%;
+        max-height: 80px;
+        object-fit: contain;
+        border-radius: 5px;
+      }
+      .object-image .field {
+        margin: 0 0 6px;
+      }
+      .object-image button {
+        margin: 3px 5px 0 0;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <div class="brand">Leo</div>
+        <nav aria-label="Workspace">
+          <button data-act="exercise">Exercise editor</button
+          ><button data-act="inbox">Recordings</button>
+        </nav>
+        <small>Interactive prototype</small
+        ><button class="notes" data-act="notes">Design notes</button>
+      </div>
+    </header>
+    <main id="main"></main>
+    <dialog id="dialog"></dialog>
+    <script>
+      "use strict";
+      const main = document.querySelector("#main"),
+        dialog = document.querySelector("#dialog");
+      const esc = (v) =>
+        String(v).replace(
+          /[&<>"']/g,
+          (c) =>
+            ({
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;",
+            })[c],
+        );
+      const fmt = (v) => {
+        const s = Math.floor(Math.max(0, v));
+        return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+      };
+      const clipTime = (v) =>
+        fmt(v) +
+        "." +
+        String(Math.floor((v % 1) * 100 + 1e-6)).padStart(2, "0");
+      const clone = (v) => structuredClone(v);
+      // A still from the same demonstration identifies the object in the sample checkpoint.
+      function sampleImage() {
+        const frame = document.createElement("canvas"),
+          crop = document.createElement("canvas");
+        frame.width = 672;
+        frame.height = 378;
+        draw(frame, 0, "demo");
+        crop.width = 128;
+        crop.height = 80;
+        crop
+          .getContext("2d")
+          .drawImage(frame, 460, 145, 128, 80, 0, 0, 128, 80);
+        return {
+          name: "Sample box.png",
+          caption:
+            "The small yellow box is the sample to place in the green insert.",
+          url: crop.toDataURL(),
+        };
+      }
+      const initial = [
+        {
+          name: "Seat the insert",
+          rule: "The green insert rests flat inside the case.",
+          clips: [[0, 3]],
+          images: [],
+        },
+        {
+          name: "Place the sample",
+          rule: "The amber sample is inside the insert.",
+          clips: [[3, 7]],
+          images: [sampleImage()],
+        },
+        {
+          name: "Close the cover",
+          rule: "The lid covers the opening completely.",
+          clips: [[7, 12]],
+          images: [],
+        },
+      ];
+      let draft = {
+          name: "Pack the sample case",
+          source: "",
+          duration: 12,
+          points: clone(initial),
+        },
+        published = clone(draft),
+        revision = 1,
+        dirty = false;
+      let view = "exercise",
+        point = 1,
+        t = 3.5,
+        playing = false,
+        last = 0,
+        stopAt = null,
+        mark = null,
+        rangeEnd = null,
+        msg = "",
+        angle = 0,
+        record = 0,
+        run,
+        chosen = "",
+        comment = "",
+        moment = null,
+        attention = false;
+      let reference = null,
+        refPlaying = false,
+        refTime = 0;
+      const sessions = [
+        { label: "Today · 10:18", name: "Practice session 03", runs: [] },
+        { label: "Today · 09:42", name: "Practice session 02", runs: [] },
+        { label: "Yesterday · 15:06", name: "Practice session 01", runs: [] },
+      ];
+      function makeRun(stage, progress = 0) {
+        return {
+          number: sessions[record].runs.length + 1,
+          stage,
+          progress,
+          revision,
+          exercise: clone(published),
+          decisions: {},
+          drafts: {},
+          notes: {},
+          outcome: "",
+          logs: [],
+          moments: {},
+        };
+      }
+      sessions[0].runs.push(makeRun("ready", 4));
+      sessions[0].runs[0].decisions[0] = "Met";
+      sessions[0].runs.push(makeRun("ready", 4));
+      record = 2;
+      sessions[2].runs.push(makeRun("paused", 2));
+      record = 0;
+      const btn = (text, act, cls = "", extra = "") =>
+        '<button type="button" class="' +
+        cls +
+        '" data-act="' +
+        act +
+        '" ' +
+        extra +
+        ">" +
+        esc(text) +
+        "</button>";
+      const badge = (s, tone = "") =>
+        '<span class="pill ' + tone + '">' + esc(s) + "</span>";
+      const field = (name, html) =>
+        '<label class="field">' + esc(name) + html + "</label>";
+      const title = (group, h, p = "") =>
+        '<div class="hero"><div class="k">' +
+        esc(group) +
+        "</div><h1>" +
+        esc(h) +
+        "</h1>" +
+        (p ? "<p>" + esc(p) + "</p>" : "") +
+        "</div>";
+      const panel = (body, cls = "") =>
+        '<section class="panel ' + cls + '">' + body + "</section>";
+      const facts = (pairs) =>
+        '<div class="facts">' +
+        pairs
+          .map(
+            ([a, b]) =>
+              "<div><span>" + esc(a) + "</span><b>" + esc(b) + "</b></div>",
+          )
+          .join("") +
+        "</div>";
+      const nextId = (i) => 'data-i="' + i + '"';
+      function stop() {
+        playing = false;
+        stopAt = null;
+        refPlaying = false;
+        for (const v of document.querySelectorAll("video")) v.pause();
+      }
+      function go(v) {
+        stop();
+        reference = null;
+        angle = 0;
+        mark = null;
+        rangeEnd = null;
+        msg = "";
+        view = v;
+        render();
+        window.scrollTo(0, 0);
+      }
+      function transport() {
+        return (
+          '<div class="transport">' +
+          btn(playing ? "Pause" : "Play", "play") +
+          '<input type="range" id="timeline" aria-label="Shared playhead" min="0" max="' +
+          duration() +
+          '" step="0.05" value="' +
+          t +
+          '"><span class="time" id="clock"></span></div>'
+        );
+      }
+      function duration() {
+        return view === "exercise" ? draft.duration : 12;
+      }
+      function scene(kind, label, src = "") {
+        return (
+          '<div class="scene">' +
+          (src
+            ? '<video muted playsinline src="' +
+              esc(src) +
+              '" data-kind="' +
+              kind +
+              '"></video>'
+            : '<canvas width="672" height="378" data-kind="' +
+              kind +
+              '" aria-label="' +
+              esc(label) +
+              '"></canvas>') +
+          '<span class="stamp">' +
+          esc(label) +
+          "</span></div>"
+        );
+      }
+      function pointList(points, idx, review = false) {
+        return (
+          '<div class="list">' +
+          points
+            .map((p, i) => {
+              if (review && attention && judgment(i) === "Met") return "";
+              const state = review ? judgment(i) : "";
+              return (
+                '<button class="item ' +
+                (idx === i ? "active" : "") +
+                '" data-act="' +
+                (review ? "inspect" : "editpoint") +
+                '" ' +
+                nextId(i) +
+                '><span class="idx">' +
+                String(i + 1).padStart(2, "0") +
+                '</span><span class="text"><b>' +
+                esc(p.name || "Untitled checkpoint") +
+                "</b><small>" +
+                esc(p.rule || "Add an observable requirement") +
+                "</small></span>" +
+                (review ? badge(state, state === "Met" ? "" : "amber") : "") +
+                "</button>"
+              );
+            })
+            .join("") +
+          "</div>"
+        );
+      }
+      function attachments(p, editable) {
+        return (
+          (p.clips.length ? "<h4>Sequence clips</h4>" : "") +
+          p.clips
+            .map(
+              ([a, b], i) =>
+                '<div class="clip"><span class="time">' +
+                clipTime(a) +
+                " – " +
+                clipTime(b) +
+                "</span>" +
+                btn(
+                  "Play example",
+                  editable ? "clip" : "refclip",
+                  "mini",
+                  nextId(i),
+                ) +
+                (editable ? btn("Remove", "rmclip", "mini", nextId(i)) : "") +
+                "</div>",
+            )
+            .join("") +
+          (p.images.length || editable
+            ? '<div class="spread"><h4>Object images</h4>' +
+              (editable
+                ? '<label class="upload">Attach images<input type="file" id="images" multiple accept="image/*" aria-label="Attach reference images"></label>'
+                : "") +
+              "</div>"
+            : "") +
+          p.images
+            .map((im, i) => {
+              const caption = im.caption || "";
+              const description = editable
+                ? field(
+                    "What does this image show?",
+                    '<input data-caption="' +
+                      i +
+                      '" value="' +
+                      esc(caption) +
+                      '" placeholder="e.g. The yellow sample box">',
+                  )
+                : "<p>" + esc(caption || im.name) + "</p>";
+              return (
+                '<div class="object-image"><img src="' +
+                esc(im.url) +
+                '" alt="' +
+                esc(caption || im.name) +
+                '"><div>' +
+                description +
+                btn("View image", "viewimage", "mini", nextId(i)) +
+                (editable ? btn("Remove", "rmimage", "mini", nextId(i)) : "") +
+                "</div></div>"
+              );
+            })
+            .join("")
+        );
+      }
+      function exercise() {
+        const p = draft.points[point];
+        return (
+          title(
+            "Exercise preparation",
+            draft.name,
+            "What should the instructor see to mark each checkpoint as met? Describe it once, then attach an example where it helps.",
+          ) +
+          '<div class="layout"><div>' +
+          panel(
+            '<div class="spread panelhead"><h2>Full demonstration</h2><label class="upload">Choose video<input id="demofile" type="file" accept="video/*" aria-label="Choose full demonstration video"></label></div>' +
+              scene(
+                "demo",
+                draft.source
+                  ? "Instructor demonstration"
+                  : "Sample demonstration",
+                draft.source,
+              ) +
+              transport() +
+              '<div class="rangebox"><div class="spread"><b>Clip for ' +
+              esc(p.name || "new checkpoint") +
+              '</b><span id="range" class="time"></span></div><div class="buttons">' +
+              btn("Set start here", "in", "mini") +
+              btn("Set end here", "out", "mini") +
+              btn("Attach clip", "attach", "mini primary", 'id="attach"') +
+              "</div></div>",
+          ) +
+          '<p class="hint">Scrub the full sequence, mark the start and end, then attach the clip to the selected checkpoint.</p></div>' +
+          panel(
+            '<div class="spread panelhead"><h2>Checkpoints</h2>' +
+              btn("+ Add checkpoint", "add", "mini") +
+              "</div>" +
+              pointList(draft.points, point) +
+              '<div class="editor">' +
+              field(
+                "Checkpoint",
+                '<input id="cpname" value="' + esc(p.name) + '">',
+              ) +
+              field(
+                "What counts as met?",
+                '<textarea id="rule">' + esc(p.rule) + "</textarea>",
+              ) +
+              "<h3>Checkpoint references</h3>" +
+              attachments(p, true) +
+              '<p class="hint">Clips show the sequence. Images and captions identify the objects for the instructor and the model.</p>' +
+              (draft.points.length > 1
+                ? btn("Remove checkpoint", "removePoint", "subtle mini")
+                : "") +
+              "</div>",
+          ) +
+          "</div>" +
+          '<div class="spread foot"><div class="row">' +
+          btn("Rename exercise", "rename", "mini") +
+          '<span id="version">' +
+          (dirty ? "Unsaved exercise edits" : "Saved revision " + revision) +
+          '</span></div><div class="buttons">' +
+          btn("Save exercise", "publish", "primary") +
+          btn("Open recordings →", "inbox") +
+          "</div></div>"
+        );
+      }
+      function inbox() {
+        return (
+          title(
+            "Evaluation",
+            "Recordings",
+            "Open a recording to review its latest analysis or start its first run.",
+          ) +
+          panel(
+            '<div class="session">' +
+              sessions
+                .map((s, i) => {
+                  const r = s.runs.at(-1);
+                  return (
+                    '<button class="item" data-act="record" ' +
+                    nextId(i) +
+                    '><span class="text"><b>' +
+                    esc(s.name) +
+                    "</b><small>" +
+                    esc(s.label) +
+                    " · 2 cameras · 0:12</small></span>" +
+                    badge(
+                      !r
+                        ? "New recording"
+                        : r.stage === "ready"
+                          ? "Ready for review"
+                          : r.stage === "paused"
+                            ? "Paused"
+                            : "Processing",
+                      r?.stage === "paused" ? "amber" : "gray",
+                    ) +
+                    '<span aria-hidden="true">›</span></button>'
+                  );
+                })
+                .join("") +
+              "</div>",
+            "wide-panel",
+          )
+        );
+      }
+      function heading(s) {
+        return (
+          btn("‹ Recordings", "inbox", "back subtle") +
+          title(s, sessions[record].name)
+        );
+      }
+      function historyPicker() {
+        const runs = sessions[record].runs;
+        return runs.length
+          ? '<label class="row meta">Previous analyses <select id="history" aria-label="Previous analyses">' +
+              (view === "launch"
+                ? '<option value="" selected disabled>Open a saved run…</option>'
+                : "") +
+              runs
+                .map(
+                  (r, i) =>
+                    '<option value="' +
+                    i +
+                    '" ' +
+                    (r === run && view !== "launch" ? "selected" : "") +
+                    ">Run " +
+                    r.number +
+                    " · v" +
+                    r.revision +
+                    " · " +
+                    esc(r.stage) +
+                    "</option>",
+                )
+                .reverse()
+                .join("") +
+              "</select></label>"
+          : "";
+      }
+      function launch() {
+        const e = published,
+          clips = e.points.reduce((n, p) => n + p.clips.length, 0),
+          imgs = e.points.reduce((n, p) => n + p.images.length, 0);
+        return (
+          heading("New analysis") +
+          panel(
+            '<div class="spread"><h2>Start an analysis</h2>' +
+              historyPicker() +
+              "</div>" +
+              facts([
+                ["Saved exercise", e.name + " · v" + revision],
+                ["Analysis model", "Reader One · simulated"],
+                ["Checkpoints", e.points.length],
+                [
+                  "Instructor reference material",
+                  clips +
+                    (clips === 1 ? " clip · " : " clips · ") +
+                    imgs +
+                    (imgs === 1 ? " image" : " images"),
+                ],
+              ]) +
+              '<p class="hint">The model uses the linked examples to interpret each checkpoint and cites student footage for its finding.</p><div class="buttons">' +
+              btn("Start analysis", "start", "primary") +
+              "</div>",
+            "quick",
+          )
+        );
+      }
+      const stages = [
+        "Recording and exercise loaded",
+        "Instructor examples prepared",
+        "Student camera windows scanned",
+        "Findings consolidated",
+      ];
+      function progress() {
+        return (
+          heading("Analysis · run " + run.number) +
+          panel(
+            '<div class="spread"><h2>' +
+              (run.stage === "paused"
+                ? "Analysis paused"
+                : "Analyzing recording") +
+              "</h2>" +
+              historyPicker() +
+              '</div><div class="meter"><i style="width:' +
+              run.progress * 25 +
+              '%"></i></div><p>' +
+              esc(stages[run.progress - 1] || "Preparing run") +
+              " · " +
+              run.progress +
+              " of 4 stages</p>" +
+              (run.stage === "paused"
+                ? '<div class="notice space">Model connection interrupted. Completed work is saved.</div>' +
+                  btn("Resume run", "resume", "primary space")
+                : "") +
+              '<details id="log"><summary>Activity log</summary>' +
+              run.logs
+                .concat(stages.slice(0, run.progress))
+                .map((x) => '<p class="hint">' + esc(x) + "</p>")
+                .join("") +
+              "</details>",
+            "quick",
+          )
+        );
+      }
+      function samplePoint(i) {
+        const p = run.exercise.points[i];
+        return initial.findIndex((x) => p.name === x.name && p.rule === x.rule);
+      }
+      function modelJudgment(i) {
+        return ![0, 1].includes(samplePoint(i)) ? "Cannot verify" : "Met";
+      }
+      function judgment(i) {
+        return run.decisions[i] || modelJudgment(i);
+      }
+      function reason(i) {
+        return (
+          [
+            "The insert is visible inside the case.",
+            "Both angles show the sample in the insert.",
+            "The cover is partly obscured in the front view.",
+          ][samplePoint(i)] ||
+          "The sample run has no cited observation for this checkpoint."
+        );
+      }
+      function inspect(i) {
+        point = i;
+        chosen = run.drafts[i]?.chosen ?? judgment(i);
+        comment = run.drafts[i]?.comment ?? run.notes[i] ?? "";
+        moment = run.drafts[i]
+          ? run.drafts[i].moment
+          : (run.moments[i] ?? null);
+        t = moment ?? [1.5, 5, 9][samplePoint(i)] ?? 0;
+        go("review");
+      }
+      function review() {
+        const points = run.exercise.points,
+          p = points[point],
+          n = Object.keys(run.decisions).length;
+        return (
+          heading("Checkpoint review · run " + run.number) +
+          '<div class="spread panelhead"><b>' +
+          esc(run.exercise.name) +
+          " · v" +
+          run.revision +
+          '</b><div class="row">' +
+          historyPicker() +
+          btn("New analysis", "launch", "mini") +
+          '</div></div><div class="layout reviewlayout">' +
+          panel(
+            '<div class="spread"><h2>Checkpoints</h2><span class="meta">' +
+              n +
+              "/" +
+              points.length +
+              ' reviewed</span></div><label class="row hint"><input id="attention" type="checkbox" ' +
+              (attention ? "checked" : "") +
+              " " +
+              (points.some((_, i) => judgment(i) !== "Met") ? "" : "disabled") +
+              "> Needs attention only</label>" +
+              pointList(points, point, true) +
+              (attention && !points.some((p, i) => judgment(i) !== "Met")
+                ? '<p class="hint">All checkpoints are met.</p>'
+                : ""),
+          ) +
+          panel(
+            '<div class="panelhead"><span class="k">Checkpoint ' +
+              (point + 1) +
+              "</span><h2>" +
+              esc(p.name) +
+              '</h2><p class="meta">' +
+              esc(p.rule) +
+              '</p></div><div class="cameraGrid ' +
+              (angle ? "solo" : "") +
+              '">' +
+              [1, 2]
+                .filter((k) => !angle || k === angle)
+                .map(
+                  (k) =>
+                    '<div class="cam">' +
+                    scene(
+                      "cam" + k,
+                      "CAM 0" + k + " · " + (k === 1 ? "Front" : "Side"),
+                    ) +
+                    btn(
+                      angle ? "Show both angles" : "Enlarge camera " + k,
+                      "angle",
+                      "mini",
+                      nextId(k),
+                    ) +
+                    "</div>",
+                )
+                .join("") +
+              "</div>" +
+              transport() +
+              '<p class="hint">One playhead controls both student cameras.</p>' +
+              '<div class="editor"><div class="spread"><h3>Model finding</h3>' +
+              badge(
+                modelJudgment(point),
+                modelJudgment(point) === "Met" ? "" : "amber",
+              ) +
+              '</div><p class="hint">' +
+              esc(reason(point)) +
+              "</p><details><summary>Instructor examples (" +
+              (p.clips.length + p.images.length) +
+              ")</summary>" +
+              attachments(p, false) +
+              (p.clips.length + p.images.length
+                ? ""
+                : '<p class="hint">Text-only checkpoint.</p>') +
+              "</details></div>" +
+              '<div class="editor"><h3>Your judgment</h3><div class="decision">' +
+              ["Met", "Not met", "Cannot verify"]
+                .map((x) =>
+                  btn(
+                    x,
+                    "judge",
+                    "",
+                    'data-value="' +
+                      x +
+                      '" aria-pressed="' +
+                      (chosen === x) +
+                      '"',
+                  ),
+                )
+                .join("") +
+              "</div>" +
+              field(
+                "Comment (optional)",
+                '<textarea id="comment">' + esc(comment) + "</textarea>",
+              ) +
+              '<div class="row">' +
+              btn(
+                moment === null
+                  ? "Attach current timestamp"
+                  : "Update timestamp",
+                "pinMoment",
+                "mini",
+              ) +
+              (moment === null
+                ? ""
+                : btn("Go to " + clipTime(moment), "seekMoment", "mini") +
+                  btn("Remove timestamp", "unpinMoment", "mini")) +
+              "</div>" +
+              '<div class="buttons">' +
+              btn("Save and next", "next", "primary") +
+              "</div></div>",
+          ) +
+          "</div>" +
+          panel(
+            '<h2>Review summary</h2><p class="hint">' +
+              n +
+              " of " +
+              points.length +
+              " checkpoints reviewed. " +
+              (n === points.length
+                ? "Checkpoint review complete."
+                : "Save each checkpoint judgment to complete the review.") +
+              "</p>" +
+              (run.outcome ? badge(run.outcome) : "") +
+              "<details><summary>Overall assessment (optional)</summary>" +
+              field(
+                "Student outcome",
+                '<select id="outcome"><option>Pass</option><option>Needs further practice</option><option>Need more evidence</option></select>',
+              ) +
+              btn(
+                "Save overall assessment",
+                "outcome",
+                "mini",
+                n === points.length ? "" : "disabled",
+              ) +
+              "</details>",
+            "summary",
+          )
+        );
+      }
+      function render() {
+        const output = { exercise, inbox, launch, progress, review };
+        main.innerHTML =
+          output[view]() +
+          '<p class="note-status" role="status" id="msg"></p><div class="frameNote">Prototype · sample footage and model findings are simulated. Exercise edits and runs last for this visit. Design notes are saved in this browser.</div>';
+        main.querySelector("#msg").textContent = msg;
+        document
+          .querySelectorAll("header nav button")
+          .forEach((b) =>
+            b.setAttribute(
+              "aria-current",
+              (view === "exercise") === (b.dataset.act === "exercise")
+                ? "page"
+                : "false",
+            ),
+          );
+        if (view === "exercise") rangeLabel();
+        if (view === "review" && run.outcome)
+          main.querySelector("#outcome").value = run.outcome;
+        syncView();
+      }
+      function say(s) {
+        msg = s;
+        document.getElementById("msg").textContent = s;
+      }
+      function rangeLabel() {
+        document.getElementById("range").textContent =
+          (mark === null ? "–" : clipTime(mark)) +
+          " → " +
+          (rangeEnd === null ? "–" : clipTime(rangeEnd));
+        document.getElementById("attach").disabled =
+          mark === null || rangeEnd === null || rangeEnd <= mark;
+      }
+      function changed() {
+        dirty = true;
+        const tag = document.getElementById("version");
+        if (tag) tag.textContent = "Unsaved exercise edits";
+      }
+      function setTime(v) {
+        t = Math.max(0, Math.min(duration(), v));
+        const vid = main.querySelector("video[data-kind=demo]");
+        if (vid && vid.readyState && Math.abs(vid.currentTime - t) > 0.06)
+          vid.currentTime = t;
+        syncView();
+      }
+      function showRun(r) {
+        run = r;
+        attention = false;
+        if (r.stage === "ready") inspect(0);
+        else go("progress");
+      }
+      function modal(content) {
+        dialog.innerHTML = content;
+        dialog.showModal();
+      }
+      function closeDialog() {
+        if (dialog.open) dialog.close();
+      }
+      function noteKey() {
+        return "leo.preparation-review.design-notes.v1";
+      }
+      let feedback = [];
+      try {
+        const data = JSON.parse(localStorage.getItem(noteKey()) || "[]");
+        if (Array.isArray(data)) feedback = data;
+      } catch {}
+      function openNotes() {
+        const target = {
+          exercise: "Exercise preparation",
+          inbox: "Recordings",
+          launch: "New analysis",
+          progress: "Activity and recovery",
+          review: "Checkpoint review",
+        }[view];
+        modal(
+          '<div class="spread"><h2>Design notes</h2>' +
+            btn("Close", "close", "mini") +
+            "</div>" +
+            field(
+              "Comment on " + target,
+              '<textarea id="feedback" placeholder="What would you change here?"></textarea>',
+            ) +
+            '<div class="row">' +
+            btn("Save note", "saveNote", "primary") +
+            btn(
+              "Export notes",
+              "export",
+              "",
+              feedback.length ? "" : "disabled",
+            ) +
+            "</div><ul>" +
+            feedback
+              .map(
+                (n) =>
+                  "<li><b>" +
+                  esc(n.screen) +
+                  "</b><br>" +
+                  esc(n.text) +
+                  "</li>",
+              )
+              .join("") +
+            "</ul>",
+        );
+        dialog.dataset.target = target;
+      }
+      function openExample(i) {
+        const e = run.exercise,
+          clip = e.points[point].clips[i];
+        stop();
+        syncView();
+        reference = clip;
+        refTime = clip[0];
+        refPlaying = true;
+        modal(
+          '<div class="spread panelhead"><h2>Instructor example</h2>' +
+            btn("Close", "close", "mini") +
+            "</div>" +
+            scene(
+              "ref",
+              "Instructor · " + fmt(clip[0]) + " – " + fmt(clip[1]),
+              e.source,
+            ) +
+            '<div class="row space">' +
+            btn("Pause", "refplay", "mini") +
+            '<span class="time" id="refclock"></span></div>',
+        );
+        const v = dialog.querySelector("video");
+        if (v)
+          v.onloadedmetadata = () => {
+            v.currentTime = refTime;
+            v.play().catch(() => {
+              refPlaying = false;
+            });
+          };
+        drawRef();
+      }
+      dialog.addEventListener("close", () => {
+        if (dialog.open) return;
+        refPlaying = false;
+        reference = null;
+        dialog.querySelectorAll("video").forEach((v) => v.pause());
+        dialog.innerHTML = "";
+      });
+      function drawRef() {
+        if (!reference) return;
+        const clock = dialog.querySelector("#refclock");
+        if (clock) clock.textContent = fmt(refTime);
+        const c = dialog.querySelector("canvas");
+        if (c) draw(c, refTime, "ref");
+        const b = dialog.querySelector("[data-act=refplay]");
+        if (b) b.textContent = refPlaying ? "Pause" : "Replay example";
+      }
+      const actions = {
+        exercise: () => {
+          point = Math.min(point, draft.points.length - 1);
+          t = draft.points[point].clips[0]?.[0] || 0;
+          go("exercise");
+        },
+        inbox: () => go("inbox"),
+        launch: () => go("launch"),
+        notes: openNotes,
+        close: closeDialog,
+        add: () => {
+          stop();
+          draft.points.push({ name: "", rule: "", clips: [], images: [] });
+          point = draft.points.length - 1;
+          mark = rangeEnd = null;
+          dirty = true;
+          render();
+          document.querySelector("#cpname").focus();
+        },
+        removePoint: () => {
+          const p = draft.points[point];
+          if (
+            (p.name || p.rule || p.clips.length || p.images.length) &&
+            !confirm("Remove this checkpoint from the exercise draft?")
+          )
+            return;
+          stop();
+          draft.points.splice(point, 1);
+          point = Math.min(point, draft.points.length - 1);
+          mark = rangeEnd = null;
+          dirty = true;
+          render();
+        },
+        editpoint: (i) => {
+          stop();
+          point = i;
+          mark = rangeEnd = null;
+          t = draft.points[i].clips[0]?.[0] ?? t;
+          render();
+        },
+        in: () => {
+          mark = t;
+          rangeLabel();
+        },
+        out: () => {
+          rangeEnd = t;
+          rangeLabel();
+          if (mark !== null && rangeEnd <= mark)
+            say("Choose an end time after the start.");
+        },
+        attach: () => {
+          if (mark === null || rangeEnd === null || rangeEnd <= mark) return;
+          stop();
+          draft.points[point].clips.push([mark, rangeEnd]);
+          mark = rangeEnd = null;
+          dirty = true;
+          render();
+          say("Clip attached to this checkpoint.");
+        },
+        clip: (i) => {
+          const [a, b] = draft.points[point].clips[i];
+          stop();
+          setTime(a);
+          stopAt = b;
+          play();
+        },
+        rmclip: (i) => {
+          stop();
+          draft.points[point].clips.splice(i, 1);
+          dirty = true;
+          render();
+        },
+        rmimage: (i) => {
+          stop();
+          draft.points[point].images.splice(i, 1);
+          dirty = true;
+          render();
+        },
+        rename: () =>
+          modal(
+            "<h2>Exercise name</h2>" +
+              field(
+                "Name",
+                '<input id="newname" value="' + esc(draft.name) + '">',
+              ) +
+              '<div class="buttons">' +
+              btn("Apply", "applyname", "primary") +
+              btn("Cancel", "close") +
+              "</div>",
+          ),
+        applyname: () => {
+          const name = dialog.querySelector("#newname").value.trim();
+          if (name) {
+            draft.name = name;
+            dirty = true;
+            closeDialog();
+            render();
+          }
+        },
+        publish: () => {
+          const i = draft.points.findIndex(
+            (p) => !p.name.trim() || !p.rule.trim(),
+          );
+          if (i >= 0) {
+            actions.editpoint(i);
+            say("Give this checkpoint a name and an observable requirement.");
+            return;
+          }
+          if (dirty) {
+            published = clone(draft);
+            revision++;
+            dirty = false;
+          }
+          stop();
+          render();
+          say(
+            "Saved revision " +
+              revision +
+              ". New analyses can use this exercise.",
+          );
+        },
+        record: (i) => {
+          record = i;
+          run = sessions[i].runs.at(-1);
+          run ? showRun(run) : go("launch");
+        },
+        start: () => {
+          run = makeRun("running");
+          sessions[record].runs.push(run);
+          go("progress");
+        },
+        resume: () => {
+          run.stage = "running";
+          run.logs.push("Instructor resumed the saved run");
+          render();
+        },
+        inspect,
+        angle: (i) => {
+          angle = angle ? 0 : i;
+          render();
+        },
+        play: () => {
+          if (playing) {
+            stop();
+            syncView();
+          } else {
+            if (t >= duration() - 0.03) setTime(0);
+            play();
+          }
+        },
+        refclip: openExample,
+        viewimage: (i) => {
+          stop();
+          reference = null;
+          syncView();
+          const im = (view === "exercise" ? draft : run.exercise).points[point]
+            .images[i];
+          modal(
+            '<div class="spread"><h2>Instructor reference image</h2>' +
+              btn("Close", "close", "mini") +
+              '</div><img style="width:100%;max-height:65vh;object-fit:contain" alt="' +
+              esc(im.caption || im.name) +
+              '" src="' +
+              esc(im.url) +
+              '"><p>' +
+              esc(im.caption || im.name) +
+              "</p>",
+          );
+        },
+        refplay: () => {
+          if (!reference) return;
+          const v = dialog.querySelector("video");
+          refPlaying = !refPlaying;
+          if (refPlaying) {
+            if (refTime >= reference[1] - 0.04) refTime = reference[0];
+            if (v) {
+              v.currentTime = refTime;
+              v.play().catch(() => (refPlaying = false));
+            }
+          } else v?.pause();
+          drawRef();
+        },
+        judge: (_, b) => {
+          chosen = b.dataset.value;
+          run.drafts[point] = { chosen, comment, moment };
+          main
+            .querySelectorAll("[data-act=judge]")
+            .forEach((x) =>
+              x.setAttribute("aria-pressed", x === b ? "true" : "false"),
+            );
+        },
+        next: () => {
+          if (
+            run.decisions[point] !== chosen ||
+            (run.notes[point] ?? "") !== comment ||
+            (run.moments[point] ?? null) !== moment
+          )
+            run.outcome = "";
+          run.decisions[point] = chosen;
+          run.notes[point] = comment;
+          run.moments[point] = moment;
+          delete run.drafts[point];
+          const n = run.exercise.points.length;
+          const remaining = Array.from(
+            { length: n },
+            (_, i) => (point + 1 + i) % n,
+          ).find((i) => !run.decisions[i]);
+          if (remaining !== undefined) {
+            const inQueue = Array.from(
+              { length: n },
+              (_, i) => (point + 1 + i) % n,
+            ).find((i) => !run.decisions[i] && judgment(i) !== "Met");
+            if (attention && inQueue !== undefined) inspect(inQueue);
+            else {
+              const completedQueue = attention;
+              attention = false;
+              inspect(remaining);
+              if (completedQueue)
+                say("Attention queue reviewed. Showing all checkpoints.");
+            }
+          } else {
+            attention = false;
+            stop();
+            render();
+            say("All checkpoints reviewed.");
+            main.querySelector(".summary").scrollIntoView({ block: "center" });
+          }
+        },
+        outcome: () => {
+          run.outcome = main.querySelector("#outcome").value;
+          stop();
+          render();
+          say("Overall assessment saved.");
+        },
+        pinMoment: () => {
+          stop();
+          moment = t;
+          run.drafts[point] = { chosen, comment, moment };
+          render();
+        },
+        unpinMoment: () => {
+          stop();
+          moment = null;
+          run.drafts[point] = { chosen, comment, moment };
+          render();
+        },
+        seekMoment: () => {
+          stop();
+          setTime(moment);
+        },
+        saveNote: () => {
+          const text = dialog.querySelector("#feedback").value.trim();
+          if (!text) return;
+          feedback.push({ screen: dialog.dataset.target, text });
+          let saved = true;
+          try {
+            localStorage.setItem(noteKey(), JSON.stringify(feedback));
+          } catch {
+            saved = false;
+          }
+          closeDialog();
+          say(
+            saved
+              ? "Design note saved."
+              : "Browser storage unavailable. Export the note before closing.",
+          );
+        },
+        export: () => {
+          const link = document.createElement("a"),
+            url = URL.createObjectURL(
+              new Blob(
+                [
+                  feedback
+                    .map((n) => "## " + n.screen + "\n\n" + n.text)
+                    .join("\n\n"),
+                ],
+                { type: "text/markdown" },
+              ),
+            );
+          link.href = url;
+          link.download = "leo-preparation-review-feedback.md";
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        },
+      };
+      document.addEventListener("click", (e) => {
+        const b = e.target.closest("button[data-act]");
+        if (b && !b.disabled) actions[b.dataset.act]?.(Number(b.dataset.i), b);
+      });
+      main.addEventListener("input", (e) => {
+        const f = e.target;
+        if (f.hasAttribute("data-caption")) {
+          const im = draft.points[point].images[Number(f.dataset.caption)];
+          im.caption = f.value;
+          f.closest(".object-image").querySelector("img").alt =
+            im.caption || im.name;
+          changed();
+          return;
+        }
+        if (f.id === "timeline") {
+          stop();
+          setTime(Number(f.value));
+          return;
+        }
+        if (f.id === "comment") {
+          comment = f.value;
+          run.drafts[point] = { chosen, comment, moment };
+          return;
+        }
+        if (f.id === "cpname" || f.id === "rule") {
+          draft.points[point][f.id === "cpname" ? "name" : "rule"] = f.value;
+          changed();
+          const row = main.querySelector(".item.active .text");
+          row.querySelector("b").textContent =
+            draft.points[point].name || "Untitled checkpoint";
+          row.querySelector("small").textContent = draft.points[point].rule;
+          if (f.id === "cpname")
+            main.querySelector(".rangebox b").textContent =
+              "Clip for " + (f.value || "new checkpoint");
+        }
+      });
+      main.addEventListener("change", (e) => {
+        const f = e.target;
+        if (f.id === "attention") {
+          attention = f.checked;
+          const first = run.exercise.points.findIndex(
+            (_, i) => judgment(i) !== "Met",
+          );
+          if (attention && judgment(point) === "Met" && first >= 0)
+            inspect(first);
+          else render();
+        }
+        if (f.id === "history") showRun(sessions[record].runs[Number(f.value)]);
+        if (f.id === "images") {
+          for (const file of f.files) {
+            if (file.type.startsWith("image/"))
+              draft.points[point].images.push({
+                name: file.name,
+                caption: "",
+                url: URL.createObjectURL(file),
+              });
+          }
+          dirty = true;
+          stop();
+          render();
+        }
+        if (f.id === "demofile" && f.files.length) {
+          const file = f.files[0],
+            url = URL.createObjectURL(file),
+            probe = document.createElement("video");
+          probe.preload = "metadata";
+          probe.onloadedmetadata = () => {
+            if (!Number.isFinite(probe.duration) || probe.duration <= 0) {
+              say("Choose a video with a known duration.");
+              return;
+            }
+            if (
+              draft.points.some((p) => p.clips.length) &&
+              !confirm(
+                "Replace the demonstration and clear the draft clips tied to it? Published revisions keep their original source.",
+              )
+            ) {
+              URL.revokeObjectURL(url);
+              return;
+            }
+            stop();
+            draft.source = url;
+            draft.duration = probe.duration;
+            draft.points.forEach((p) => (p.clips = []));
+            t = 0;
+            mark = rangeEnd = null;
+            dirty = true;
+            render();
+          };
+          probe.onerror = () => {
+            URL.revokeObjectURL(url);
+            say("This browser could not open that video.");
+          };
+          probe.src = url;
+        }
+      });
+      function play() {
+        playing = true;
+        last = performance.now();
+        const v = main.querySelector("video");
+        if (v) {
+          v.currentTime = t;
+          v.play().catch(() => {
+            playing = false;
+            syncView();
+            say("Playback could not start.");
+          });
+        }
+        syncView();
+      }
+      function syncView() {
+        const timeline = main.querySelector("#timeline");
+        if (!timeline) return;
+        timeline.value = t;
+        main.querySelector("#clock").textContent =
+          clipTime(t) + " / " + fmt(duration());
+        main.querySelector("[data-act=play]").textContent = playing
+          ? "Pause"
+          : "Play";
+        main
+          .querySelectorAll("canvas")
+          .forEach((c) => draw(c, t, c.dataset.kind));
+        const v = main.querySelector("video");
+        if (v && !playing) {
+          if (v.readyState && Math.abs(v.currentTime - t) > 0.08)
+            v.currentTime = t;
+          else if (!v.readyState)
+            v.onloadedmetadata = () => {
+              v.currentTime = t;
+            };
+        }
+      }
+      function tick(now) {
+        const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+        last = now;
+        if (playing) {
+          const v = main.querySelector("video");
+          t = v ? v.currentTime : t + dt;
+          const end = stopAt ?? duration();
+          if (t >= end - 0.015 || v?.ended) {
+            stop();
+            setTime(end);
+          } else syncView();
+        }
+        if (refPlaying && reference) {
+          const v = dialog.querySelector("video");
+          refTime = v ? v.currentTime : refTime + dt;
+          if (refTime >= reference[1] - 0.015 || v?.ended) {
+            refTime = reference[1];
+            refPlaying = false;
+            v?.pause();
+          }
+          drawRef();
+        }
+        requestAnimationFrame(tick);
+      }
+      setInterval(() => {
+        for (const s of sessions)
+          for (const r of s.runs) {
+            if (r.stage !== "running") continue;
+            r.progress++;
+            if (r.progress >= 4) r.stage = "ready";
+            if (view === "progress" && run === r) {
+              if (r.stage === "ready") inspect(0);
+              else {
+                const open = main.querySelector("#log")?.open;
+                render();
+                if (open) main.querySelector("#log").open = true;
+              }
+            }
+          }
+      }, 1250);
+      // Both camera views project the same tabletop scene at the shared session time.
+      function draw(canvas, sec, kind) {
+        const ctx = canvas.getContext("2d"),
+          w = canvas.width,
+          h = canvas.height,
+          side = kind === "cam2",
+          student = kind.startsWith("cam");
+        const grad = ctx.createLinearGradient(0, 0, 0, h);
+        grad.addColorStop(0, side ? "#9ead9e" : "#b2beb1");
+        grad.addColorStop(1, "#dce0cb");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+        const pos = (x, y, z = 0) =>
+          side
+            ? [338 + 0.76 * x - 1.05 * y, 222 + 0.29 * x + 0.38 * y - z * 0.78]
+            : [338 + 1.25 * x + 0.38 * y, 215 - 0.12 * x + 0.6 * y - z * 0.84];
+        function poly(ps, color) {
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ps.forEach(([x, y, z], i) => {
+            const a = pos(x, y, z);
+            i ? ctx.lineTo(...a) : ctx.moveTo(...a);
+          });
+          ctx.closePath();
+          ctx.fill();
+        }
+        function slab(x, y, z, a, b, th, top, edge) {
+          poly(
+            [
+              [x, y, z],
+              [x + a, y, z],
+              [x + a, y + b, z],
+              [x, y + b, z],
+            ],
+            top,
+          );
+          poly(
+            [
+              [x, y + b, z],
+              [x + a, y + b, z],
+              [x + a, y + b, z - th],
+              [x, y + b, z - th],
+            ],
+            edge,
+          );
+          const k = side ? x : x + a;
+          poly(
+            [
+              [k, y, z],
+              [k, y + b, z],
+              [k, y + b, z - th],
+              [k, y, z - th],
+            ],
+            edge,
+          );
+        }
+        const ease = (start, end) => {
+          const v = Math.max(0, Math.min(1, (sec - start) / (end - start)));
+          return v * v * (3 - 2 * v);
+        };
+        slab(-235, -132, -1, 470, 255, 14, "#c8ab82", "#967d5d");
+        for (let y = -115; y < 120; y += 17) {
+          poly(
+            [
+              [-235, y, -0.5],
+              [235, y, -0.5],
+              [235, y + 0.8, -0.5],
+              [-235, y + 0.8, -0.5],
+            ],
+            "#bda27f",
+          );
+        }
+        slab(-76, -41, 12, 150, 104, 13, "#465953", "#263d35");
+        slab(-69, -35, 13, 136, 91, 4, "#293c35", "#384b41");
+        const ins = 1 - ease(0.4, 2.9);
+        slab(
+          -62 - 85 * ins,
+          -29 - 55 * ins,
+          17 + 6 * Math.sin(ins * Math.PI),
+          124,
+          78,
+          5,
+          "#779b82",
+          "#4a6954",
+        );
+        const sample = 1 - ease(student ? 3.8 : 3.1, student ? 6.9 : 6.2);
+        slab(
+          -19 + 143 * sample,
+          -6 + 3 * sample,
+          30 + 12 * Math.sin(sample * Math.PI),
+          42,
+          28,
+          14,
+          "#e1a954",
+          "#a87537",
+        );
+        const lid = ease(student ? 8.2 : 7.2, student ? 11.8 : 10.8);
+        const a = lid * Math.PI * 0.5;
+        const endY = -41 + 104 * Math.sin(a),
+          endZ = 33 + 98 * Math.cos(a);
+        poly(
+          [
+            [-76, -41, 33],
+            [74, -41, 33],
+            [74, endY, endZ],
+            [-76, endY, endZ],
+          ],
+          "#4b7061",
+        );
+        poly(
+          [
+            [-70, -37, 34],
+            [68, -37, 34],
+            [68, endY - 4, endZ],
+            [-70, endY - 4, endZ],
+          ],
+          "#678b77",
+        );
+        if (student && !side && sec > 8 && sec < 10.2) {
+          slab(6, 46, 66, 110, 21, 12, "#a8b1a4", "#8c988f");
+        }
+      }
+      render();
+      requestAnimationFrame(tick);
+    </script>
+  </body>
+</html>
