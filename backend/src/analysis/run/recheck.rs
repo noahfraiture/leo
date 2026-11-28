@@ -1,25 +1,10 @@
-//! One bounded episode, chosen from existing citations or an explicit operator-selected timestamp.
+//! One independent look at additional recorded frames around the original citations.
 use super::{RunError, RunResult, jobs, model::*};
 use crate::analysis::{EvidenceInterval, gather_evidence_with_budget};
 use uuid::Uuid;
 
 /// Queue at most one closer look. Never discard distant or over-budget citations to force a verdict.
-pub fn queue(
-    snapshot: &mut RunSnapshot,
-    criterion_id: Uuid,
-    selected_frame: Option<&str>,
-) -> RunResult<()> {
-    if snapshot
-        .checkpoint
-        .jobs
-        .iter()
-        .any(|job| job.kind == JobKind::Recheck && job.criterion_id == Some(criterion_id))
-    {
-        return Err(RunError::Invalid(
-            "This criterion already has its one closer look. Resume it if processing failed."
-                .into(),
-        ));
-    }
+fn queue(snapshot: &mut RunSnapshot, criterion_id: Uuid) -> RunResult<()> {
     let assessment = snapshot
         .checkpoint
         .assessments
@@ -32,11 +17,6 @@ pub fn queue(
         return Err(RunError::Invalid("Clarify the exercise policy before starting a new analysis; more images cannot decide operator policy".into()));
     }
     let mut required = assessment.initial.evidence_ids.clone();
-    if let Some(id) = selected_frame
-        && !required.iter().any(|item| item == id)
-    {
-        required.push(id.into());
-    }
     let frames = required
         .iter()
         .map(|id| {
@@ -50,7 +30,7 @@ pub fn queue(
         .collect::<RunResult<Vec<_>>>()?;
     let Some(start) = frames.iter().map(|frame| frame.session_offset_ms).min() else {
         return Err(RunError::Invalid(
-            "No episode was located. Select a candidate timestamp for the closer look.".into(),
+            "The first pass did not locate a recording interval to check.".into(),
         ));
     };
     let end = frames
@@ -67,17 +47,8 @@ pub fn queue(
             "The evidence spans more than one bounded episode. Review it manually.".into(),
         ));
     }
-    let references = if snapshot.inputs.evidence_policy.reference_images {
-        snapshot
-            .inputs
-            .exercise
-            .references
-            .iter()
-            .filter(|reference| reference.criterion_ids.contains(&criterion_id))
-            .count()
-    } else {
-        0
-    };
+    let references =
+        super::examples::for_checkpoint(&snapshot.inputs.exercise, Some(criterion_id)).count();
     let capacity = snapshot
         .inputs
         .model
@@ -165,7 +136,7 @@ pub fn queue_automatic(snapshot: &mut RunSnapshot) {
         .map(|assessment| assessment.criterion_id)
         .collect();
     for id in candidates {
-        if let Err(error) = queue(snapshot, id, None)
+        if let Err(error) = queue(snapshot, id)
             && let Some(assessment) = snapshot
                 .checkpoint
                 .assessments

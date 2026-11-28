@@ -24,7 +24,7 @@ pub use run::{
     Finding, HumanCorrection, JobKind, JobOutput, JobRecord, JobState, Judgment, OperatorReview,
     ReviewMark, RunCheckpoint, RunError, RunHistory, RunInputs, RunResult, RunSnapshot, RunStage,
     RunStore, SavedResponse, ScanFinding, ScanObservation, StudentAssessment, StudentOutcome,
-    create_run, execute_run, request_recheck,
+    create_run, execute_run,
 };
 pub use session::{AnalyzeSession, analyze_session};
 

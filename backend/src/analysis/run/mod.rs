@@ -13,7 +13,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-pub use engine::{CreateRun, ExecuteRun, create_run, execute_run, request_recheck};
+pub use engine::{CreateRun, ExecuteRun, create_run, execute_run};
 pub use error::{RunError, RunResult};
 pub use legacy::ArchivedRun;
 pub use model::{

@@ -133,31 +133,25 @@ async fn resumed_analysis_rejects_a_replaced_session_before_model_requests() {
 }
 
 #[tokio::test]
-async fn recheck_rejects_a_replaced_session_without_changing_its_checkpoint() {
-    let server = ModelServer::new(false);
-    let fixture = Fixture::new(&server.base_url);
-    let ready = execute_run(fixture.request(), |_| {}).await.unwrap();
-    server.requests.lock().unwrap().clear();
-    let checkpoint = fixture
-        .store
-        .directory(fixture.run_id)
-        .unwrap()
-        .join("checkpoint.json");
-    let original = std::fs::read(&checkpoint).unwrap();
-    fixture.replace_session_identity();
-
-    let error = request_recheck(
-        fixture.store.session_directory.clone(),
-        fixture.run_id,
-        ready.inputs.exercise.checklist.criteria[0].id,
-        None,
-    )
-    .await
-    .unwrap_err();
-
-    assert!(error.to_string().contains("another recording"), "{error}");
-    assert!(server.requests.lock().unwrap().is_empty());
-    assert_eq!(std::fs::read(checkpoint).unwrap(), original);
+async fn earlier_prompt_cannot_change_its_saved_checkpoint_on_resume() {
+    let fixture = Fixture::new("http://127.0.0.1:1/v1");
+    let directory = fixture.store.directory(fixture.run_id).unwrap();
+    let checkpoint = directory.join("checkpoint.json");
+    let before = std::fs::read(&checkpoint).unwrap();
+    let mut inputs = fixture.snapshot().inputs;
+    inputs.prompt_version = "leo-whole-checklist-v1".into();
+    super::super::store::write_json(&directory.join("inputs.json"), &inputs, true).unwrap();
+    let result = execute_run(fixture.request(), |_| {
+        panic!("Unsupported resume published a change")
+    })
+    .await;
+    assert!(
+        result
+            .unwrap_err()
+            .to_string()
+            .contains("earlier analysis prompt")
+    );
+    assert_eq!(std::fs::read(checkpoint).unwrap(), before);
 }
 
 fn completion<T>(value: T) -> Completion<T> {
@@ -223,6 +217,104 @@ fn scan_response(snapshot: &RunSnapshot) -> SavedResponse {
                 evidence_ids: vec!["C1-T0".into()],
             }],
         })),
+    }
+}
+
+#[test]
+fn v1_history_requires_the_exact_frozen_reference_selection() {
+    use serde_json::json;
+    use std::fs;
+    use uuid::Uuid;
+
+    let fixture = Fixture::new("http://127.0.0.1:1/v1");
+    let mut snapshot = fixture.snapshot();
+    let directory = fixture.store.directory(fixture.run_id).unwrap();
+    let inputs_path = directory.join("inputs.json");
+    let criteria = &snapshot.inputs.exercise.checklist.criteria;
+    let first = Uuid::new_v4();
+    let second = Uuid::new_v4();
+    let reference = |id: Uuid, criterion: Uuid| {
+        json!({
+            "image": {"id": id, "sha256": "a".repeat(64), "byteLength": 2, "mediaType": "png",
+                "width": 1, "height": 1, "orientation": 1},
+            "objectLabel": "Case", "stateLabel": "", "purpose": "Identify the case", "criterionIds": [criterion]
+        })
+    };
+    let mut inputs = json!(snapshot.inputs);
+    inputs["promptVersion"] = json!("leo-whole-checklist-v1");
+    inputs["exercise"]["references"] = json!([
+        reference(first, criteria[0].id),
+        reference(second, criteria[1].id)
+    ]);
+    let scan = scan_response(&snapshot);
+    let job = jobs::record(
+        &snapshot.inputs,
+        JobKind::Recheck,
+        Some(criteria[0].id),
+        scan.frame_ids.clone(),
+    )
+    .unwrap();
+    let focused = SavedResponse {
+        job_id: job.id.clone(),
+        output: JobOutput::Recheck(completion(finding(&snapshot, Judgment::Met))),
+        ..scan.clone()
+    };
+    snapshot.checkpoint.jobs.push(job);
+    let job = jobs::record(&snapshot.inputs, JobKind::Consolidate, None, vec![]).unwrap();
+    let findings = criteria
+        .iter()
+        .map(|criterion| Finding {
+            criterion_id: criterion.id.to_string(),
+            evidence_ids: vec![],
+            ..finding(&snapshot, Judgment::CannotVerify)
+        })
+        .collect();
+    let summary = SavedResponse {
+        frame_ids: vec![],
+        sent_images: vec![],
+        reference_hashes: vec![],
+        job_id: job.id.clone(),
+        output: JobOutput::Consolidate(completion(Consolidation { findings })),
+    };
+    snapshot.checkpoint.jobs.push(job);
+    fixture
+        .store
+        .save_checkpoint(fixture.run_id, &snapshot.checkpoint)
+        .unwrap();
+
+    for (enabled, response, reference_ids, valid) in [
+        (true, &scan, vec![], false),
+        (true, &scan, vec![first, second], true),
+        (true, &scan, vec![second, first], false),
+        (true, &scan, vec![first, first], false),
+        (false, &scan, vec![first], false),
+        (false, &scan, vec![], true),
+        (true, &focused, vec![first], true),
+        (true, &focused, vec![second], false),
+        (true, &focused, vec![first, second], false),
+        (true, &summary, vec![], true),
+        (true, &summary, vec![first], false),
+    ] {
+        inputs["evidencePolicy"]["referenceImages"] = json!(enabled);
+        fs::write(&inputs_path, serde_json::to_vec(&inputs).unwrap()).unwrap();
+        let mut response = response.clone();
+        response.reference_hashes = reference_ids
+            .iter()
+            .map(|id| (id.to_string(), "a".repeat(64)))
+            .collect();
+        let path = directory
+            .join("responses")
+            .join(format!("{}.json", response.job_id));
+        fs::write(&path, serde_json::to_vec(&response).unwrap()).unwrap();
+        let result = fixture.store.load(fixture.run_id);
+        if valid {
+            assert_eq!(result.unwrap().responses, [response]);
+        } else {
+            assert!(
+                matches!(result, Err(RunError::Invalid(reason)) if reason.contains("Reference image identities"))
+            );
+        }
+        fs::remove_file(path).unwrap();
     }
 }
 
@@ -405,107 +497,15 @@ fn distant_evidence_is_not_dropped_to_force_a_bounded_closer_look() {
     snapshot.checkpoint.evidence.duration_ms = 100_000;
     let before = snapshot.checkpoint.clone();
     let id = snapshot.inputs.exercise.checklist.criteria[0].id;
-    assert!(super::super::recheck::queue(&mut snapshot, id, None).is_err());
-    assert_eq!(
-        snapshot.checkpoint, before,
-        "failed reservation cannot mutate evidence or spend a request"
-    );
-}
-
-#[test]
-fn v1_history_requires_the_exact_frozen_reference_selection() {
-    use serde_json::json;
-    use std::fs;
-    use uuid::Uuid;
-
-    let fixture = Fixture::new("http://127.0.0.1:1/v1");
-    let mut snapshot = fixture.snapshot();
-    let directory = fixture.store.directory(fixture.run_id).unwrap();
-    let inputs_path = directory.join("inputs.json");
-    let criteria = &snapshot.inputs.exercise.checklist.criteria;
-    let first = Uuid::new_v4();
-    let second = Uuid::new_v4();
-    let reference = |id: Uuid, criterion: Uuid| {
-        json!({
-            "image": {"id": id, "sha256": "a".repeat(64), "byteLength": 2, "mediaType": "png",
-                "width": 1, "height": 1, "orientation": 1},
-            "objectLabel": "Case", "stateLabel": "", "purpose": "Identify the case", "criterionIds": [criterion]
-        })
-    };
-    let mut inputs = json!(snapshot.inputs);
-    inputs["promptVersion"] = json!("leo-whole-checklist-v1");
-    inputs["exercise"]["references"] = json!([
-        reference(first, criteria[0].id),
-        reference(second, criteria[1].id)
-    ]);
-    let scan = scan_response(&snapshot);
-    let job = jobs::record(
-        &snapshot.inputs,
-        JobKind::Recheck,
-        Some(criteria[0].id),
-        scan.frame_ids.clone(),
-    )
-    .unwrap();
-    let focused = SavedResponse {
-        job_id: job.id.clone(),
-        output: JobOutput::Recheck(completion(finding(&snapshot, Judgment::Met))),
-        ..scan.clone()
-    };
-    snapshot.checkpoint.jobs.push(job);
-    let job = jobs::record(&snapshot.inputs, JobKind::Consolidate, None, vec![]).unwrap();
-    let findings = criteria
+    snapshot.inputs.evidence_policy.automatic_recheck = true;
+    super::super::recheck::queue_automatic(&mut snapshot);
+    let assessment = snapshot
+        .checkpoint
+        .assessments
         .iter()
-        .map(|criterion| Finding {
-            criterion_id: criterion.id.to_string(),
-            evidence_ids: vec![],
-            ..finding(&snapshot, Judgment::CannotVerify)
-        })
-        .collect();
-    let summary = SavedResponse {
-        frame_ids: vec![],
-        sent_images: vec![],
-        reference_hashes: vec![],
-        job_id: job.id.clone(),
-        output: JobOutput::Consolidate(completion(Consolidation { findings })),
-    };
-    snapshot.checkpoint.jobs.push(job);
-    fixture
-        .store
-        .save_checkpoint(fixture.run_id, &snapshot.checkpoint)
+        .find(|a| a.criterion_id == id)
         .unwrap();
-
-    for (enabled, response, reference_ids, valid) in [
-        (true, &scan, vec![], false),
-        (true, &scan, vec![first, second], true),
-        (true, &scan, vec![second, first], false),
-        (true, &scan, vec![first, first], false),
-        (false, &scan, vec![first], false),
-        (false, &scan, vec![], true),
-        (true, &focused, vec![first], true),
-        (true, &focused, vec![second], false),
-        (true, &focused, vec![first, second], false),
-        (true, &summary, vec![], true),
-        (true, &summary, vec![first], false),
-    ] {
-        inputs["evidencePolicy"]["referenceImages"] = json!(enabled);
-        fs::write(&inputs_path, serde_json::to_vec(&inputs).unwrap()).unwrap();
-        let mut response = response.clone();
-        response.reference_hashes = reference_ids
-            .iter()
-            .map(|id| (id.to_string(), "a".repeat(64)))
-            .collect();
-        let path = directory
-            .join("responses")
-            .join(format!("{}.json", response.job_id));
-        fs::write(&path, serde_json::to_vec(&response).unwrap()).unwrap();
-        let result = fixture.store.load(fixture.run_id);
-        if valid {
-            assert_eq!(result.unwrap().responses, [response]);
-        } else {
-            assert!(
-                matches!(result, Err(RunError::Invalid(reason)) if reason.contains("Reference image identities"))
-            );
-        }
-        fs::remove_file(path).unwrap();
-    }
+    assert!(assessment.recheck_note.is_some());
+    assert_eq!(snapshot.checkpoint.jobs, before.jobs);
+    assert_eq!(snapshot.checkpoint.evidence, before.evidence);
 }

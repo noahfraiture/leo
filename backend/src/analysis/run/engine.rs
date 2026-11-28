@@ -157,29 +157,6 @@ pub async fn execute_run(
     Ok(snapshot)
 }
 
-/// Reserve the one closer look before starting it. Competing requests cannot spend it twice.
-pub async fn request_recheck(
-    directory: PathBuf,
-    run_id: uuid::Uuid,
-    criterion_id: uuid::Uuid,
-    frame_id: Option<String>,
-) -> RunResult<RunSnapshot> {
-    tokio::task::spawn_blocking(move || {
-        let store = RunStore::new(directory);
-        let _lock = store.execution_lock(run_id)?;
-        let mut snapshot = store.load(run_id)?;
-        if snapshot.checkpoint.stage != RunStage::Ready {
-            return Err(RunError::Invalid(
-                "Finish or resume the current analysis first".into(),
-            ));
-        }
-        recheck::queue(&mut snapshot, criterion_id, frame_id.as_deref())?;
-        store.save_checkpoint(run_id, &snapshot.checkpoint)?;
-        Ok(snapshot)
-    })
-    .await?
-}
-
 async fn stages(
     store: &RunStore,
     providers: &[ProviderConnection],

@@ -97,29 +97,20 @@ async fn response_survives_a_missing_checkpoint_update_without_duplicate_inferen
 }
 
 #[tokio::test]
-async fn closer_look_is_independent_and_automatic_and_manual_share_one_allowance() {
+async fn automatic_closer_look_sends_extra_frames_and_withholds_the_initial_verdict() {
     let server = ModelServer::new(false);
     let fixture = Fixture::new(&server.base_url);
     let initial = execute_run(fixture.request(), |_| {}).await.unwrap();
-    let id = initial.inputs.exercise.checklist.criteria[0].id;
-    let queued = request_recheck(
-        fixture.store.session_directory.clone(),
-        fixture.run_id,
-        id,
-        None,
-    )
-    .await
-    .unwrap();
-    assert!(
-        request_recheck(
-            fixture.store.session_directory.clone(),
-            fixture.run_id,
-            id,
-            None
-        )
-        .await
-        .is_err()
-    );
+    let mut queued = initial.clone();
+    queued.inputs.evidence_policy.automatic_recheck = true;
+    super::recheck::queue_automatic(&mut queued);
+    let count = queued.checkpoint.jobs.len();
+    super::recheck::queue_automatic(&mut queued);
+    assert_eq!(queued.checkpoint.jobs.len(), count);
+    fixture
+        .store
+        .save_checkpoint(fixture.run_id, &queued.checkpoint)
+        .unwrap();
     fixture.cache_frames();
     let job = queued.checkpoint.jobs.last().unwrap();
     let prepared = super::jobs::prepare(&fixture.store, &queued, job).unwrap();
@@ -185,10 +176,18 @@ async fn rechecks_for_two_criteria_share_samples_without_competing_for_them() {
         .iter()
         .map(|item| item.id)
         .collect::<Vec<_>>();
-    super::recheck::queue(&mut snapshot, ids[0], None).unwrap();
-    let first = snapshot.checkpoint.jobs.last().unwrap().frame_ids.clone();
-    super::recheck::queue(&mut snapshot, ids[1], None).unwrap();
-    assert_eq!(snapshot.checkpoint.jobs.last().unwrap().frame_ids, first);
+    snapshot.inputs.evidence_policy.automatic_recheck = true;
+    super::recheck::queue_automatic(&mut snapshot);
+    let job_frames = |id| {
+        &snapshot
+            .checkpoint
+            .jobs
+            .iter()
+            .find(|j| j.kind == JobKind::Recheck && j.criterion_id == Some(id))
+            .unwrap()
+            .frame_ids
+    };
+    assert_eq!(job_frames(ids[0]), job_frames(ids[1]));
     let ids = snapshot
         .checkpoint
         .evidence

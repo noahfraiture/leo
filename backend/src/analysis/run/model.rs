@@ -25,7 +25,7 @@ impl Default for EvidencePolicy {
             overlap_frame_sets: 1,
             image_size: ImageSizePolicy::MaximumLongEdge(1280),
             image_detail: ImageDetailPolicy::ProviderDefault,
-            automatic_recheck: false,
+            automatic_recheck: true,
         }
     }
 }
