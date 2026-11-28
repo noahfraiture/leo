@@ -256,13 +256,9 @@ impl RunStore {
             .transpose()?;
         super::results::validate_stored_response(snapshot, job, response, v1.as_ref())
     }
-    /// Reserve this run's model execution until the returned guard is dropped.
-    pub fn execution_lock(&self, id: Uuid) -> RunResult<FileLock> {
+    /// Serialize model execution and instructor writes for one run.
+    pub fn write_lock(&self, id: Uuid) -> RunResult<FileLock> {
         lock_file(&self.directory(id)?.join(".execution-lock"))
-    }
-    /// Serialize operator review writes until the returned guard is dropped.
-    pub fn review_lock(&self, id: Uuid) -> RunResult<FileLock> {
-        lock_file(&self.directory(id)?.join(".review-lock"))
     }
     pub fn directory(&self, id: Uuid) -> RunResult<PathBuf> {
         require_directory(&self.session_directory)?;

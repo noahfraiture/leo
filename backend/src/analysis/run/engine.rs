@@ -126,7 +126,7 @@ pub async fn execute_run(
     let startup = store.clone();
     let id = request.run_id;
     let (_lock, mut snapshot) = tokio::task::spawn_blocking(move || {
-        let lock = startup.execution_lock(id)?;
+        let lock = startup.write_lock(id)?;
         Ok::<_, RunError>((lock, startup.load(id)?))
     })
     .await??;

@@ -6,29 +6,38 @@ async fn review_writes_reject_a_replaced_session_and_preserve_saved_history() {
     let server = ModelServer::new(false);
     let fixture = Fixture::new(&server.base_url);
     let mut ready = execute_run(fixture.request(), |_| {}).await.unwrap();
-    for criterion in ready.inputs.exercise.checklist.criteria.clone() {
+    let ids = ready
+        .inputs
+        .exercise
+        .checklist
+        .criteria
+        .iter()
+        .map(|c| c.id)
+        .collect::<Vec<_>>();
+    for id in ids.iter().copied() {
         ready = fixture
             .store
-            .mark_reviewed(
+            .save_checkpoint_review(
                 fixture.run_id,
-                criterion.id,
-                &ready.criterion_basis(criterion.id).unwrap(),
+                id,
+                ready.checkpoint_decision(id).unwrap(),
+                &ready.criterion_basis(id).unwrap(),
             )
             .unwrap();
     }
-    let criterion_id = ready.inputs.exercise.checklist.criteria[0].id;
+    let id = ids[0];
     let directory = fixture.store.directory(fixture.run_id).unwrap();
     let review_path = directory.join("operator-review.json");
     let original = std::fs::read(&review_path).unwrap();
     fixture.replace_session_identity();
-
     let errors = [
         fixture
             .store
-            .mark_reviewed(
+            .save_checkpoint_review(
                 fixture.run_id,
-                criterion_id,
-                &ready.criterion_basis(criterion_id).unwrap(),
+                id,
+                ready.checkpoint_decision(id).unwrap(),
+                &ready.criterion_basis(id).unwrap(),
             )
             .unwrap_err(),
         fixture
@@ -36,28 +45,11 @@ async fn review_writes_reject_a_replaced_session_and_preserve_saved_history() {
             .save_student_assessment(
                 fixture.run_id,
                 StudentOutcome::Pass,
-                "Reviewed".into(),
-                &ready.assessment_basis().unwrap(),
-            )
-            .unwrap_err(),
-        fixture
-            .store
-            .append_human_correction(
-                fixture.run_id,
-                HumanCorrection {
-                    id: Uuid::new_v4(),
-                    criterion_id,
-                    judgment: Judgment::Met,
-                    reason: "Observed in footage".into(),
-                    evidence_ids: vec!["C1-T0".into()],
-                    uses_outside_information: false,
-                    created_utc_ms: 1000,
-                    supersedes: None,
-                },
+                String::new(),
+                &ready.assessment_edit_basis().unwrap(),
             )
             .unwrap_err(),
     ];
-
     for error in errors {
         assert!(error.to_string().contains("another recording"), "{error}");
     }
@@ -133,108 +125,139 @@ fn history_keeps_foreign_recording_runs_unavailable_and_preserves_their_files() 
 }
 
 #[tokio::test]
-async fn a_correction_invalidates_only_its_review_and_the_overall_assessment() {
+async fn stale_overall_edit_cannot_replace_another_instructors_saved_decision() {
     let server = ModelServer::new(false);
     let fixture = Fixture::new(&server.base_url);
     let mut snapshot = execute_run(fixture.request(), |_| {}).await.unwrap();
-    let ids: Vec<_> = snapshot
+    for criterion in snapshot.inputs.exercise.checklist.criteria.clone() {
+        snapshot = fixture
+            .store
+            .save_checkpoint_review(
+                fixture.run_id,
+                criterion.id,
+                snapshot.checkpoint_decision(criterion.id).unwrap(),
+                &snapshot.criterion_basis(criterion.id).unwrap(),
+            )
+            .unwrap();
+    }
+    let displayed = snapshot.assessment_edit_basis().unwrap();
+    let saved = fixture
+        .store
+        .save_student_assessment(
+            fixture.run_id,
+            StudentOutcome::Pass,
+            "First instructor".into(),
+            &displayed,
+        )
+        .unwrap();
+    let stale = fixture
+        .store
+        .save_student_assessment(
+            fixture.run_id,
+            StudentOutcome::NeedsPractice,
+            "Second instructor".into(),
+            &displayed,
+        )
+        .unwrap_err();
+    assert!(stale.to_string().contains("Refresh the history"));
+    assert_eq!(fixture.snapshot().operator_review, saved.operator_review);
+    assert_eq!(
+        saved.current_student_assessment().unwrap().outcome,
+        StudentOutcome::Pass
+    );
+}
+
+#[tokio::test]
+async fn changed_checkpoint_evidence_invalidates_the_overall_assessment_and_survives_reload() {
+    let server = ModelServer::new(false);
+    let fixture = Fixture::new(&server.base_url);
+    let mut snapshot = execute_run(fixture.request(), |_| {}).await.unwrap();
+    let ids = snapshot
         .inputs
         .exercise
         .checklist
         .criteria
         .iter()
         .map(|item| item.id)
-        .collect();
-    for id in &ids {
+        .collect::<Vec<_>>();
+    assert!(
+        fixture
+            .store
+            .save_student_assessment(
+                fixture.run_id,
+                StudentOutcome::Pass,
+                String::new(),
+                &snapshot.assessment_edit_basis().unwrap()
+            )
+            .is_err()
+    );
+    for id in ids.iter().copied() {
         snapshot = fixture
             .store
-            .mark_reviewed(fixture.run_id, *id, &snapshot.criterion_basis(*id).unwrap())
+            .save_checkpoint_review(
+                fixture.run_id,
+                id,
+                snapshot.checkpoint_decision(id).unwrap(),
+                &snapshot.criterion_basis(id).unwrap(),
+            )
             .unwrap();
     }
     snapshot = fixture
         .store
         .save_student_assessment(
             fixture.run_id,
-            StudentOutcome::NeedsEvidence,
-            "Original views do not establish the complete action.".into(),
-            &snapshot.assessment_basis().unwrap(),
+            StudentOutcome::Pass,
+            String::new(),
+            &snapshot.assessment_edit_basis().unwrap(),
         )
         .unwrap();
+    let unchanged = fixture
+        .store
+        .save_student_assessment(
+            fixture.run_id,
+            StudentOutcome::Pass,
+            String::new(),
+            &snapshot.assessment_edit_basis().unwrap(),
+        )
+        .unwrap();
+    assert_eq!(unchanged.operator_review, snapshot.operator_review);
     assert!(snapshot.current_student_assessment().is_some());
+    let id = ids[0];
+    let previous = snapshot.criterion_basis(id).unwrap();
+    let mut decision = snapshot.checkpoint_decision(id).unwrap();
+    decision.timestamp_ms = Some(0);
     fixture
         .store
-        .append_human_correction(
-            fixture.run_id,
-            HumanCorrection {
-                id: Uuid::new_v4(),
-                criterion_id: ids[0],
-                judgment: Judgment::Met,
-                reason: "I reviewed the complete episode.".into(),
-                evidence_ids: vec!["C1-T0".into()],
-                uses_outside_information: false,
-                created_utc_ms: 4,
-                supersedes: None,
-            },
-        )
+        .save_checkpoint_review(fixture.run_id, id, decision.clone(), &previous)
         .unwrap();
-    let changed = fixture.snapshot();
-    assert!(!changed.is_reviewed(ids[0]));
-    assert!(changed.is_reviewed(ids[1]));
-    assert!(changed.current_student_assessment().is_none());
-    assert_eq!(changed.operator_review.assessments.len(), 1);
+    let saved = fixture.snapshot();
+    assert_eq!(saved.checkpoint_decision(id).unwrap(), decision);
+    assert!(ids.iter().all(|id| saved.is_reviewed(*id)));
+    assert!(saved.current_student_assessment().is_none());
+    assert_eq!(saved.operator_review.assessments.len(), 1);
     assert_eq!(
-        changed.checkpoint.assessments, snapshot.checkpoint.assessments,
-        "human edits preserve model outcomes"
+        saved.checkpoint.assessments,
+        snapshot.checkpoint.assessments
     );
     assert!(
         fixture
             .store
-            .mark_reviewed(
-                fixture.run_id,
-                ids[0],
-                &snapshot.criterion_basis(ids[0]).unwrap()
-            )
+            .save_checkpoint_review(fixture.run_id, id, decision.clone(), &previous)
             .is_err()
     );
-}
-
-#[tokio::test]
-async fn student_assessment_requires_every_criterion_reviewed_and_an_explanation() {
-    let server = ModelServer::new(false);
-    let fixture = Fixture::new(&server.base_url);
-    let snapshot = execute_run(fixture.request(), |_| {}).await.unwrap();
+    decision.timestamp_ms = Some(saved.checkpoint.evidence.duration_ms + 1);
     assert!(
         fixture
             .store
-            .save_student_assessment(
+            .save_checkpoint_review(
                 fixture.run_id,
-                StudentOutcome::Pass,
-                "Reviewed".into(),
-                &snapshot.assessment_basis().unwrap()
+                id,
+                decision,
+                &saved.criterion_basis(id).unwrap()
             )
             .is_err()
     );
-    for item in &snapshot.inputs.exercise.checklist.criteria {
-        fixture
-            .store
-            .mark_reviewed(
-                fixture.run_id,
-                item.id,
-                &snapshot.criterion_basis(item.id).unwrap(),
-            )
-            .unwrap();
-    }
-    assert!(
-        fixture
-            .store
-            .save_student_assessment(
-                fixture.run_id,
-                StudentOutcome::Pass,
-                " ".into(),
-                &snapshot.assessment_basis().unwrap()
-            )
-            .is_err()
-    );
+    assert_eq!(fixture.snapshot().operator_review, saved.operator_review);
 }
 
 #[tokio::test]

@@ -9,7 +9,7 @@ use support::{Fixture, ModelServer, request_body};
 async fn an_execution_owner_prevents_competing_inference_until_its_guard_is_dropped() {
     let server = ModelServer::new(false);
     let fixture = Fixture::new(&server.base_url);
-    let owner = fixture.store.execution_lock(fixture.run_id).unwrap();
+    let owner = fixture.store.write_lock(fixture.run_id).unwrap();
 
     assert!(matches!(
         execute_run(fixture.request(), |_| {}).await,

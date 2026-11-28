@@ -17,9 +17,9 @@ pub use engine::{CreateRun, ExecuteRun, create_run, execute_run};
 pub use error::{RunError, RunResult};
 pub use legacy::ArchivedRun;
 pub use model::{
-    Consolidation, CriterionAssessment, EvidencePolicy, Finding, HumanCorrection, JobKind,
-    JobOutput, JobRecord, JobState, Judgment, OperatorReview, ReviewMark, RunCheckpoint, RunInputs,
-    RunSnapshot, RunStage, SavedResponse, ScanFinding, ScanObservation, StudentAssessment,
-    StudentOutcome,
+    CheckpointDecision, Consolidation, CriterionAssessment, EvidencePolicy, Finding,
+    HumanCorrection, JobKind, JobOutput, JobRecord, JobState, Judgment, OperatorReview, ReviewMark,
+    RunCheckpoint, RunInputs, RunSnapshot, RunStage, SavedResponse, ScanFinding, ScanObservation,
+    StudentAssessment, StudentOutcome,
 };
 pub use store::{RunHistory, RunStore};

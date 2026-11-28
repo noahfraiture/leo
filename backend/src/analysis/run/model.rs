@@ -219,6 +219,15 @@ pub struct HumanCorrection {
     pub supersedes: Option<Uuid>,
 }
 
+/// An instructor's decision about one checkpoint. A pinned moment uses the recording's shared clock.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CheckpointDecision {
+    pub judgment: Judgment,
+    pub comment: String,
+    pub timestamp_ms: Option<u64>,
+}
+
 /// Durable operator review marks and overall assessments for this recording and run only.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -229,6 +238,9 @@ pub struct OperatorReview {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ReviewMark {
+    /// Older marks recorded agreement with the result then visible to the instructor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<CheckpointDecision>,
     pub criterion_id: Uuid,
     pub basis: String,
     pub created_utc_ms: u64,
