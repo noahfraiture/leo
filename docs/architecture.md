@@ -68,6 +68,8 @@ The desktop owns a single `llama-server` process and starts it on the first requ
 
 A saved preset applies to subsequent checklist checks and new recordings' analyses. It also determines the model for consolidation and automatic rechecks. The packaged presets use 30-second windows with two overlapping frame sets and a 32-image budget including instructor references. Requests time out after 900 seconds. Missing model files or an unavailable runtime leave recording and review available. Model download, verification and startup run outside the UI thread.
 
+Fast preview uses Qwen's recommended non-thinking sampling parameters. In a native test, the server's generic sampling defaults let a single scan hit the 12,000-token output limit on a 30-second recording. [Qwen3.5-4B model card](https://huggingface.co/Qwen/Qwen3.5-4B#best-practices)
+
 Settings text inputs retain native typing while input events update the root-owned draft. The selected camera editor is keyed by stable camera ID, so switching cameras replaces its native fields with that camera's own values. Saves preserve later edits, and returning from another route restores the current draft.
 
 `dataRoot: null` selects the platform default. Save validates recording fields and atomically publishes owner-only settings while navigation remains available. Changes to cameras, storage, logging and recording activate after restart. Changing the data root leaves existing recordings in their original location.

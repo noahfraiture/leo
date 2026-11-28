@@ -255,7 +255,21 @@ fn command(executable: &Path, preset: ModelPreset, files: &ModelFiles) -> Comman
             "off",
         ]);
     if preset == ModelPreset::FastPreview {
-        command.args(["--reasoning", "off"]);
+        // Qwen's non-thinking settings limit repetitive output on short visual tasks.
+        command.args([
+            "--reasoning",
+            "off",
+            "--temp",
+            "0.7",
+            "--top-p",
+            "0.8",
+            "--top-k",
+            "20",
+            "--min-p",
+            "0",
+            "--presence-penalty",
+            "1.5",
+        ]);
     }
     command
 }
