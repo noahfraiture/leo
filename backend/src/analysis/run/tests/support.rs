@@ -24,6 +24,7 @@ use uuid::Uuid;
 pub struct Fixture {
     _directory: tempfile::TempDir,
     pub store: RunStore,
+    pub exercises: ExerciseStore,
     pub run_id: Uuid,
     pub provider: ProviderConnection,
 }
@@ -38,6 +39,7 @@ impl Fixture {
         draft.checklist.criteria = ["Place the cup.", "Then place the plate."]
             .into_iter()
             .map(|text| Criterion {
+                title: String::new(),
                 id: Uuid::new_v4(),
                 text: text.into(),
             })
@@ -134,15 +136,19 @@ impl Fixture {
             schema_version: 2,
             id: Uuid::new_v4(),
             created_utc_ms: 1,
-            prompt_version: jobs::PROMPT_VERSION.into(),
+            prompt_version: RunInputs::PROMPT_VERSION.into(),
             exercise,
+            demonstration_sheet_hashes: Default::default(),
             model,
             execution: ExecutionPolicy {
                 memory_budget_mib: 0,
                 request_timeout_seconds: 5,
                 ..Default::default()
             },
-            evidence_policy: EvidencePolicy::default(),
+            evidence_policy: EvidencePolicy {
+                automatic_recheck: false,
+                ..Default::default()
+            },
             initial_evidence: evidence.clone(),
             windows,
         };
@@ -161,10 +167,11 @@ impl Fixture {
             error: None,
         };
         let store = RunStore::new(session);
-        store.create(&inputs, &checkpoint, &exercises).unwrap();
+        let inputs = store.create(inputs, &checkpoint, &exercises).unwrap();
         let fixture = Self {
             _directory: directory,
             store,
+            exercises,
             run_id: inputs.id,
             provider,
         };

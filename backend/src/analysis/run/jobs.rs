@@ -5,8 +5,7 @@ use serde_json::json;
 use std::time::Duration;
 use uuid::Uuid;
 
-pub const PROMPT_VERSION: &str = "leo-whole-checklist-v1";
-const RULES: &str = "Apply only the confirmed operator checklist, scene context, order policy and operator answers. Questions without answers are not requirements. If an unspecified policy affects the decision, flag configurationIssue and cannotVerify rather than inventing a standard. Reference images explain objects and states; they never prove student behavior. Cite only candidate image IDs. Images sample the recording: an action not seen is not proof it was omitted. Do not infer hidden states or merge unrelated attempts. Preserve visible contradictions, prohibited actions and retries; do not count matching reports as votes. Pausing or reading instructions alone is not a failure.";
+const RULES: &str = "Apply only the confirmed operator checklist, scene context, order policy and operator answers. Questions without answers are not requirements. If an unspecified policy affects the decision, flag configurationIssue and cannotVerify rather than inventing a standard. Instructor images identify objects. Instructor clip panels illustrate the expected sequence. Neither is evidence of student behavior. Cite only candidate image IDs. Images sample the recording: an action not seen is not proof it was omitted. Do not infer hidden states or merge unrelated attempts. Preserve visible contradictions, prohibited actions and retries; do not count matching reports as votes. Pausing or reading instructions alone is not a failure.";
 
 pub fn record(
     inputs: &RunInputs,
@@ -33,7 +32,7 @@ pub fn record(
 pub struct PreparedJob {
     pub request: StructuredJob,
     pub sent_images: Vec<crate::analysis::SentImage>,
-    pub reference_hashes: Vec<(Uuid, String)>,
+    pub reference_hashes: Vec<(String, String)>,
 }
 
 pub fn prepare(
@@ -41,11 +40,6 @@ pub fn prepare(
     snapshot: &RunSnapshot,
     job: &JobRecord,
 ) -> RunResult<PreparedJob> {
-    if snapshot.inputs.prompt_version != PROMPT_VERSION {
-        return Err(RunError::Invalid(
-            "This run uses an unsupported analysis prompt".into(),
-        ));
-    }
     let (instructions, detail) = match job.kind {
         JobKind::Scan => (
             "Observe this chronological window against the entire checklist. Return sparse factual observations linked to criterionId and cited frames, including contrary evidence and attempts. Describe what visibly happens, not a grade. Leave unobserved criteria out. A static end state does not prove the preceding action or order.",
@@ -71,11 +65,7 @@ pub fn prepare(
         }
     };
     let media = if job.kind == JobKind::Consolidate {
-        super::media::PreparedImages {
-            images: Vec::new(),
-            sent_images: Vec::new(),
-            reference_hashes: Vec::new(),
-        }
+        super::media::PreparedImages::default()
     } else {
         super::media::prepare_images(store, snapshot, job)?
     };
@@ -88,8 +78,8 @@ pub fn prepare(
     let text = serde_json::to_string(&json!({
         "jobKind": job.kind, "detail": detail,
         "sceneContext":preparation.scene_context,"orderPolicy":preparation.order,
-        "operatorClarifications":preparation.questions.iter().filter(|question| snapshot.inputs.exercise.checklist.criteria.iter().any(|criterion| criterion.id == question.criterion_id)).collect::<Vec<_>>(),
-        "referenceLabels":snapshot.inputs.exercise.references,
+        "operatorClarifications":preparation.answered_questions(&snapshot.inputs.exercise.checklist).collect::<Vec<_>>(),
+        "referenceLabels":snapshot.inputs.exercise.references.iter().map(|r|json!({"id":format!("R-{}",r.image.id),"caption":r.caption})).collect::<Vec<_>>(),
         "candidateFrames":frames,"recordingDurationMs":snapshot.checkpoint.evidence.duration_ms,
         "recordingGaps":snapshot.checkpoint.evidence.warnings,
     }))?;

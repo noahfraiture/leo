@@ -1,9 +1,52 @@
 //! Read-only history for retired run formats. The old execution engine is deliberately absent.
-use super::{RunStore, store::read_json};
+use super::{JobKind, JobRecord, RunStore, store::read_json};
 use crate::exercise::Checklist;
 use serde::Deserialize;
 use std::path::PathBuf;
 use uuid::Uuid;
+
+/// The exact reference selection frozen by the first whole-checklist prompt.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct V1References {
+    evidence_policy: V1EvidencePolicy,
+    exercise: V1ExerciseReferences,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct V1EvidencePolicy {
+    reference_images: bool,
+}
+
+#[derive(Deserialize)]
+struct V1ExerciseReferences {
+    references: Vec<V1Reference>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct V1Reference {
+    image: crate::exercise::ImageAsset,
+    criterion_ids: Vec<Uuid>,
+}
+
+impl V1References {
+    pub const PROMPT: &str = "leo-whole-checklist-v1";
+
+    pub fn matches(&self, job: &JobRecord, hashes: &[(String, String)]) -> bool {
+        let expected = self.exercise.references.iter().filter(|reference| {
+            self.evidence_policy.reference_images
+                && job.kind != JobKind::Consolidate
+                && job
+                    .criterion_id
+                    .is_none_or(|id| reference.criterion_ids.contains(&id))
+        });
+        expected
+            .map(|reference| Some(reference.image.id))
+            .eq(hashes.iter().map(|(id, _)| Uuid::parse_str(id).ok()))
+    }
+}
 
 /// An old or unavailable run stays discoverable without blocking valid newer history.
 #[derive(Debug, Clone, Default, PartialEq)]

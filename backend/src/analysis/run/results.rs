@@ -7,6 +7,15 @@ pub fn validate_response(
     job: &JobRecord,
     response: &SavedResponse,
 ) -> RunResult<()> {
+    validate_stored_response(snapshot, job, response, None)
+}
+
+pub fn validate_stored_response(
+    snapshot: &RunSnapshot,
+    job: &JobRecord,
+    response: &SavedResponse,
+    v1: Option<&super::legacy::V1References>,
+) -> RunResult<()> {
     if job.id != response.job_id || job.frame_ids != response.frame_ids {
         return invalid("Response does not belong to its saved request");
     }
@@ -25,28 +34,32 @@ pub fn validate_response(
     {
         return invalid("Saved image identities do not match the request");
     }
-    let expected_refs: Vec<_> = snapshot
-        .inputs
-        .exercise
-        .references
-        .iter()
-        .filter(|reference| {
-            snapshot.inputs.evidence_policy.reference_images
-                && job.kind != JobKind::Consolidate
-                && job
-                    .criterion_id
-                    .is_none_or(|id| reference.criterion_ids.contains(&id))
-        })
-        .map(|reference| reference.image.id)
-        .collect();
-    if response
-        .reference_hashes
-        .iter()
-        .map(|(id, _)| *id)
-        .collect::<Vec<_>>()
-        != expected_refs
-    {
+    let refs = &response.reference_hashes;
+    let matching = if snapshot.inputs.prompt_version == super::legacy::V1References::PROMPT {
+        v1.is_some_and(|frozen| frozen.matches(job, refs))
+    } else {
+        super::examples::for_checkpoint(&snapshot.inputs.exercise, job.criterion_id)
+            .filter(|_| job.kind != JobKind::Consolidate)
+            .map(|r| r.id())
+            .eq(refs.iter().map(|(id, _)| id.as_str()))
+    };
+    if !matching {
         return invalid("Reference image identities do not match the request");
+    }
+    if refs.iter().any(|(id, hash)| {
+        snapshot
+            .inputs
+            .demonstration_sheet_hashes
+            .get(id)
+            .is_some_and(|frozen| hash != frozen)
+    }) {
+        return invalid("Saved demonstration sheet digest differs from the frozen run inputs");
+    }
+    if refs
+        .iter()
+        .any(|(_, hash)| hash.len() != 64 || !hash.bytes().all(|c| c.is_ascii_hexdigit()))
+    {
+        return invalid("Invalid reference image digest");
     }
     match (&job.kind, &response.output) {
         (JobKind::Scan, JobOutput::Scan(completion)) => {

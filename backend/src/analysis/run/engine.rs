@@ -9,7 +9,7 @@ use crate::{
 };
 use std::{fs, path::PathBuf};
 
-/// Operator-selected immutable exercise and one model; additions are explicit evidence options.
+/// A published exercise, model and evidence policy used to create one recording analysis.
 pub struct CreateRun {
     pub session_directory: PathBuf,
     /// Session identity selected by the operator, rechecked when its directory is read.
@@ -63,11 +63,7 @@ pub async fn create_run(request: CreateRun) -> RunResult<RunSnapshot> {
         let segments = list_segments(&request.session_directory.join("recordings"), &cameras)
             .map_err(|error| RunError::Invalid(error.to_string()))?;
         let evidence = build_evidence(&request.session_directory, &session, &segments)?;
-        let references = if request.evidence_policy.reference_images {
-            request.revision.references.len()
-        } else {
-            0
-        };
+        let references = super::examples::for_checkpoint(&request.revision, None).count();
         let windows = plan_windows(
             &evidence,
             request.model.profile.image_limit,
@@ -84,8 +80,9 @@ pub async fn create_run(request: CreateRun) -> RunResult<RunSnapshot> {
             schema_version: 2,
             id: uuid::Uuid::new_v4(),
             created_utc_ms: review::now()?,
-            prompt_version: jobs::PROMPT_VERSION.into(),
+            prompt_version: RunInputs::PROMPT_VERSION.into(),
             exercise: request.revision,
+            demonstration_sheet_hashes: Default::default(),
             model: request.model,
             execution: request.execution,
             evidence_policy: request.evidence_policy,
@@ -104,19 +101,18 @@ pub async fn create_run(request: CreateRun) -> RunResult<RunSnapshot> {
             assessments: Vec::new(),
             error: None,
         };
-        let snapshot = RunSnapshot {
+        let inputs = RunStore::new(request.session_directory).create(
+            inputs,
+            &checkpoint,
+            &request.exercise_store,
+        )?;
+        Ok(RunSnapshot {
             inputs,
             checkpoint,
             responses: Vec::new(),
             corrections: Vec::new(),
             operator_review: OperatorReview::default(),
-        };
-        RunStore::new(request.session_directory).create(
-            &snapshot.inputs,
-            &snapshot.checkpoint,
-            &request.exercise_store,
-        )?;
-        Ok(snapshot)
+        })
     })
     .await?
 }
@@ -138,6 +134,7 @@ pub async fn execute_run(
         on_checkpoint(snapshot.clone());
         return Ok(snapshot);
     }
+    snapshot.inputs.check_execution_version()?;
     for job in &mut snapshot.checkpoint.jobs {
         if job.state != JobState::Complete {
             job.state = JobState::Pending;

@@ -5,17 +5,17 @@ use crate::{
     profiles::{ImageDetailPolicy, ImageSizePolicy},
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
-/// Sampling and opt-in additions, frozen for the lifetime of a run.
+/// Sampling and refinement settings, frozen for the lifetime of a run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub struct EvidencePolicy {
     pub max_window_span_ms: u64,
     pub overlap_frame_sets: usize,
     pub image_size: ImageSizePolicy,
     pub image_detail: ImageDetailPolicy,
-    pub reference_images: bool,
     pub automatic_recheck: bool,
 }
 impl Default for EvidencePolicy {
@@ -25,7 +25,6 @@ impl Default for EvidencePolicy {
             overlap_frame_sets: 1,
             image_size: ImageSizePolicy::MaximumLongEdge(1280),
             image_detail: ImageDetailPolicy::ProviderDefault,
-            reference_images: false,
             automatic_recheck: false,
         }
     }
@@ -40,11 +39,42 @@ pub struct RunInputs {
     pub created_utc_ms: u64,
     pub prompt_version: String,
     pub exercise: ExerciseRevision,
+    /// SHA-256 of each encoded demonstration sheet, keyed by the clip ID used in requests.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub demonstration_sheet_hashes: BTreeMap<String, String>,
     pub model: ModelSnapshot,
     pub execution: ExecutionPolicy,
     pub evidence_policy: EvidencePolicy,
     pub initial_evidence: EvidenceManifest,
     pub windows: Vec<EvidenceWindow>,
+}
+
+impl RunInputs {
+    /// Identifies the model instructions and input representation frozen for new analyses.
+    pub const PROMPT_VERSION: &str = "leo-whole-checklist-v2";
+
+    /// New requests require the original prompt and a frozen digest for every selected clip.
+    pub fn check_execution_version(&self) -> super::RunResult<()> {
+        if self.prompt_version != Self::PROMPT_VERSION {
+            return Err(super::RunError::Invalid("This run used an earlier analysis prompt. Start a new analysis to use the current workflow.".into()));
+        }
+        if let Some(demo) = &self.exercise.demonstration {
+            for clip in &demo.clips {
+                self.demonstration_sheet_hash(&super::examples::Example::Sequence(clip).id())?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Look up the exact JPEG digest frozen when this run was published.
+    pub fn demonstration_sheet_hash(&self, id: &str) -> super::RunResult<&str> {
+        self.demonstration_sheet_hashes
+            .get(id)
+            .map(String::as_str)
+            .ok_or_else(|| super::RunError::Invalid(format!(
+                "This run has no frozen digest for demonstration sheet {id}. Start a new analysis."
+            )))
+    }
 }
 
 /// Processing status, separate from a student's results.
@@ -90,9 +120,9 @@ pub struct JobRecord {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RunCheckpoint {
     pub stage: RunStage,
+    pub assessments: Vec<CriterionAssessment>,
     pub jobs: Vec<JobRecord>,
     pub evidence: EvidenceManifest,
-    pub assessments: Vec<CriterionAssessment>,
     pub error: Option<String>,
 }
 
@@ -164,7 +194,7 @@ pub struct SavedResponse {
     pub job_id: String,
     pub frame_ids: Vec<String>,
     pub sent_images: Vec<SentImage>,
-    pub reference_hashes: Vec<(Uuid, String)>,
+    pub reference_hashes: Vec<(String, String)>,
     pub output: JobOutput,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

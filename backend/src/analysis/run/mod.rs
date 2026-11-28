@@ -1,6 +1,7 @@
 //! Whole-checklist scanning, one consolidation and at most one independent closer look per criterion.
 mod engine;
 mod error;
+mod examples;
 mod jobs;
 mod legacy;
 mod media;

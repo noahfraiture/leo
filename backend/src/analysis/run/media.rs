@@ -2,17 +2,14 @@ use std::fs;
 
 use super::super::{SentImage, materialize_frame};
 use super::{JobRecord, RunError, RunResult, RunSnapshot, RunStore, store};
-use crate::{
-    exercise::preview_reference_bytes,
-    model::{ImageFormat, ImageRole, StructuredImage},
-    profiles::ImageSizePolicy,
-};
+use crate::model::{ImageFormat, ImageRole, StructuredImage};
 
 /// Images and their identities for a single bounded request; never the complete recording.
+#[derive(Default)]
 pub struct PreparedImages {
     pub images: Vec<StructuredImage>,
     pub sent_images: Vec<SentImage>,
-    pub reference_hashes: Vec<(uuid::Uuid, String)>,
+    pub reference_hashes: Vec<(String, String)>,
 }
 
 /// Prepares frozen references and cached candidate images on a blocking worker.
@@ -21,7 +18,13 @@ pub fn prepare_images(
     snapshot: &RunSnapshot,
     job: &JobRecord,
 ) -> RunResult<PreparedImages> {
-    let (mut images, reference_hashes) = references(store, snapshot, job)?;
+    let mut images = Vec::new();
+    let mut reference_hashes = Vec::new();
+    for example in super::examples::for_checkpoint(&snapshot.inputs.exercise, job.criterion_id) {
+        let image = example.prepare(store, snapshot)?;
+        reference_hashes.push((image.id.clone(), store::hash(&image.bytes)));
+        images.push(image);
+    }
     let (candidates, sent_images) = candidates(store, snapshot, job)?;
     images.extend(candidates);
     Ok(PreparedImages {
@@ -29,48 +32,6 @@ pub fn prepare_images(
         sent_images,
         reference_hashes,
     })
-}
-
-fn references(
-    store: &RunStore,
-    snapshot: &RunSnapshot,
-    job: &JobRecord,
-) -> RunResult<(Vec<StructuredImage>, Vec<(uuid::Uuid, String)>)> {
-    let mut images = Vec::new();
-    let mut reference_hashes = Vec::new();
-    for reference in snapshot
-        .inputs
-        .exercise
-        .references
-        .iter()
-        .filter(|reference| {
-            snapshot.inputs.evidence_policy.reference_images
-                && job
-                    .criterion_id
-                    .is_none_or(|id| reference.criterion_ids.contains(&id))
-        })
-    {
-        let asset = &reference.image;
-        let original = store.read_reference(snapshot, asset.id)?;
-        let maximum = match snapshot.inputs.evidence_policy.image_size {
-            ImageSizePolicy::Original => asset.width.max(asset.height),
-            ImageSizePolicy::MaximumLongEdge(limit) => limit,
-        };
-        let preview = preview_reference_bytes(&original, maximum)?;
-        reference_hashes.push((asset.id, store::hash(&preview.png)));
-        images.push(StructuredImage {
-            id: format!("R-{}", asset.id),
-            role: ImageRole::Reference,
-            description: format!(
-                "Object: {}\nState: {}\nPurpose: {}",
-                reference.object_label, reference.state_label, reference.purpose
-            ),
-            bytes: preview.png,
-            format: ImageFormat::Png,
-            detail: snapshot.inputs.evidence_policy.image_detail,
-        });
-    }
-    Ok((images, reference_hashes))
 }
 
 fn candidates(

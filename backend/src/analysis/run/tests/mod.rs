@@ -161,6 +161,7 @@ fn removed_criteria_cannot_supply_active_operator_policy() {
         .questions
         .push(crate::exercise::Clarification {
             criterion_id: removed.id,
+            quote: "discarded".into(),
             source_text: removed.text,
             question: "Where must this discarded step happen?".into(),
             answer: "On the shelf".into(),

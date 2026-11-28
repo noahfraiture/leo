@@ -2,7 +2,7 @@
 use super::{RunError, RunResult, legacy::ArchivedRun, model::*};
 use crate::{
     FileLock,
-    exercise::{ExerciseStore, MAX_IMAGE_BYTES},
+    exercise::{DemonstrationVideo, ExerciseStore, ImageAsset, MAX_IMAGE_BYTES},
 };
 use serde::{Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
@@ -34,13 +34,13 @@ impl RunStore {
         }
     }
 
-    /// Freeze an already-published exercise and verified reference originals atomically.
+    /// Publish the run atomically and return the inputs with their generated sheet digests.
     pub fn create(
         &self,
-        inputs: &RunInputs,
+        mut inputs: RunInputs,
         checkpoint: &RunCheckpoint,
         exercises: &ExerciseStore,
-    ) -> RunResult<()> {
+    ) -> RunResult<RunInputs> {
         if exercises.load_revision(inputs.exercise.exercise_id, inputs.exercise.id)?
             != inputs.exercise
         {
@@ -65,13 +65,28 @@ impl RunStore {
                 false,
             )?;
         }
-        write_json(&temporary.path().join("inputs.json"), inputs, false)?;
+        inputs.demonstration_sheet_hashes = if let Some(demo) = &inputs.exercise.demonstration {
+            let directory = temporary.path().join("references");
+            ensure_directory(&directory)?;
+            let source = exercises.demonstration_path(inputs.exercise.exercise_id, &demo.video)?;
+            let copy = directory.join(format!("{}.mp4", demo.video.id));
+            fs::copy(source, &copy)?;
+            File::open(&copy)?.sync_all()?;
+            demo.video.verified_path(&directory)?;
+            let hashes =
+                super::examples::freeze_clips(&directory, demo, inputs.evidence_policy.image_size)?;
+            File::open(&directory)?.sync_all()?;
+            hashes
+        } else {
+            Default::default()
+        };
+        write_json(&temporary.path().join("inputs.json"), &inputs, false)?;
         write_json(&temporary.path().join("checkpoint.json"), checkpoint, false)?;
         ensure_directory(&temporary.path().join("responses"))?;
         ensure_directory(&temporary.path().join("cache"))?;
         fs::rename(temporary.path(), root.join(inputs.id.to_string()))?;
         File::open(root)?.sync_all()?;
-        Ok(())
+        Ok(inputs)
     }
 
     /// List this recording's current runs and retain foreign, damaged or retired runs as unavailable.
@@ -129,7 +144,13 @@ impl RunStore {
     /// Recording identity is rechecked even when retained sources and image caches still match.
     pub fn load(&self, id: Uuid) -> RunResult<RunSnapshot> {
         let directory = self.directory(id)?;
-        let inputs: RunInputs = read_json(&directory.join("inputs.json"))?;
+        let input_bytes = read_json_bytes(&directory.join("inputs.json"))?;
+        let inputs: RunInputs = serde_json::from_slice(&input_bytes)?;
+        let v1_bytes =
+            (inputs.prompt_version == super::legacy::V1References::PROMPT).then_some(input_bytes);
+        if let Some(demo) = &inputs.exercise.demonstration {
+            demo.validate(&inputs.exercise.checklist)?;
+        }
         let checkpoint: RunCheckpoint = read_json(&directory.join("checkpoint.json"))?;
         if inputs.schema_version != 2
             || inputs.id != id
@@ -171,6 +192,12 @@ impl RunStore {
                 ));
             }
         }
+        // Every saved response uses the policy from the same read of the immutable inputs.
+        let v1 = v1_bytes
+            .filter(|_| !snapshot.responses.is_empty())
+            .as_deref()
+            .map(serde_json::from_slice)
+            .transpose()?;
         for response in &snapshot.responses {
             let job = snapshot
                 .checkpoint
@@ -178,7 +205,7 @@ impl RunStore {
                 .iter()
                 .find(|job| job.id == response.job_id)
                 .ok_or_else(|| RunError::Invalid("Unrecognized saved response".into()))?;
-            super::results::validate_response(&snapshot, job, response)?;
+            super::results::validate_stored_response(&snapshot, job, response, v1.as_ref())?;
         }
         super::results::assess(&mut snapshot);
         Ok(snapshot)
@@ -202,7 +229,7 @@ impl RunStore {
             return Ok(None);
         }
         let response = read_json(&path)?;
-        super::results::validate_response(snapshot, job, &response)?;
+        self.validate_response(snapshot, job, &response)?;
         Ok(Some(response))
     }
     pub fn save_response(
@@ -211,12 +238,23 @@ impl RunStore {
         job: &JobRecord,
         response: &SavedResponse,
     ) -> RunResult<()> {
-        super::results::validate_response(snapshot, job, response)?;
+        self.validate_response(snapshot, job, response)?;
         write_json(
             &self.response_path(snapshot.inputs.id, &job.id)?,
             response,
             false,
         )
+    }
+    fn validate_response(
+        &self,
+        snapshot: &RunSnapshot,
+        job: &JobRecord,
+        response: &SavedResponse,
+    ) -> RunResult<()> {
+        let v1 = (snapshot.inputs.prompt_version == super::legacy::V1References::PROMPT)
+            .then(|| read_json(&self.directory(snapshot.inputs.id)?.join("inputs.json")))
+            .transpose()?;
+        super::results::validate_stored_response(snapshot, job, response, v1.as_ref())
     }
     /// Reserve this run's model execution until the returned guard is dropped.
     pub fn execution_lock(&self, id: Uuid) -> RunResult<FileLock> {
@@ -234,35 +272,30 @@ impl RunStore {
         require_directory(&directory)?;
         Ok(directory)
     }
+    /// Only a direct cache beneath this verified run may hold playback derivatives.
+    pub fn playback_cache(&self, run_id: Uuid) -> RunResult<PathBuf> {
+        let cache = self.directory(run_id)?.canonicalize()?.join("cache");
+        require_directory(&cache)?;
+        Ok(cache.join("playback"))
+    }
+    /// Verify the copy of the full demonstration frozen for this recording's analysis.
+    pub fn demonstration_path(
+        &self,
+        run_id: Uuid,
+        video: &DemonstrationVideo,
+    ) -> RunResult<crate::MediaFile> {
+        Ok(video.verified_path(&self.directory(run_id)?.join("references"))?)
+    }
     /// Read one bounded, verified original copied into this run; links are not frozen originals.
-    pub fn read_reference(&self, snapshot: &RunSnapshot, asset_id: Uuid) -> RunResult<Vec<u8>> {
-        let asset = snapshot
-            .inputs
-            .exercise
-            .references
-            .iter()
-            .find(|reference| reference.image.id == asset_id)
-            .map(|reference| &reference.image)
-            .ok_or_else(|| RunError::Invalid("Unknown reference image".into()))?;
-        let path = self
-            .directory(snapshot.inputs.id)?
-            .join("references")
-            .join(format!("{}.{}", asset.id, asset.media_type.extension()));
-        let metadata = fs::symlink_metadata(&path)?;
-        if !metadata.file_type().is_file() {
-            return Err(RunError::Invalid("Expected a reference original".into()));
-        }
-        if metadata.len() > MAX_IMAGE_BYTES || asset.byte_length > MAX_IMAGE_BYTES {
-            return Err(RunError::Invalid(
-                "Reference original exceeds the image size limit".into(),
-            ));
-        }
-        let mut bytes = Vec::new();
-        File::open(path)?
-            .take(MAX_IMAGE_BYTES + 1)
-            .read_to_end(&mut bytes)?;
-        if bytes.len() as u64 != asset.byte_length || hash(&bytes) != asset.sha256 {
-            return Err(RunError::Invalid("Reference original changed".into()));
+    pub fn read_reference(&self, run_id: Uuid, asset: &ImageAsset) -> RunResult<Vec<u8>> {
+        let path = self.directory(run_id)?.join("references").join(format!(
+            "{}.{}",
+            asset.id,
+            asset.media_type.extension()
+        ));
+        let bytes = read_image(&path, &asset.sha256)?;
+        if bytes.len() as u64 != asset.byte_length {
+            return Err(RunError::Invalid("Reference image length changed".into()));
         }
         Ok(bytes)
     }
@@ -284,7 +317,25 @@ impl RunStore {
         }
     }
 }
-pub fn read_json<T: DeserializeOwned>(path: &Path) -> RunResult<T> {
+/// Bound allocation and verify frozen instructor pixels before handing them to the model or review.
+pub fn read_image(path: &Path, digest: &str) -> RunResult<Vec<u8>> {
+    let metadata = fs::symlink_metadata(path)?;
+    if !metadata.file_type().is_file() || metadata.len() > MAX_IMAGE_BYTES {
+        return Err(RunError::Invalid(
+            "Invalid reference image file or size".into(),
+        ));
+    }
+    let mut bytes = Vec::new();
+    File::open(path)?
+        .take(MAX_IMAGE_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_IMAGE_BYTES || hash(&bytes) != digest {
+        return Err(RunError::Invalid("Reference image changed".into()));
+    }
+    Ok(bytes)
+}
+
+fn read_json_bytes(path: &Path) -> RunResult<Vec<u8>> {
     let metadata = fs::symlink_metadata(path)?;
     if !metadata.file_type().is_file() || metadata.len() > MAX_JSON_BYTES {
         return Err(RunError::Invalid("Invalid analysis file".into()));
@@ -296,7 +347,11 @@ pub fn read_json<T: DeserializeOwned>(path: &Path) -> RunResult<T> {
     if bytes.len() as u64 > MAX_JSON_BYTES {
         return Err(RunError::Invalid("Invalid analysis file".into()));
     }
-    Ok(serde_json::from_slice(&bytes)?)
+    Ok(bytes)
+}
+
+pub fn read_json<T: DeserializeOwned>(path: &Path) -> RunResult<T> {
+    Ok(serde_json::from_slice(&read_json_bytes(path)?)?)
 }
 
 pub fn write_json(path: &Path, value: &impl Serialize, replace: bool) -> RunResult<()> {
