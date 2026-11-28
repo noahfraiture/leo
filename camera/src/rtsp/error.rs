@@ -1,19 +1,11 @@
-use std::{net::SocketAddr, path::PathBuf, process::ExitStatus, time::Duration};
+use std::{net::SocketAddr, process::ExitStatus, time::Duration};
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum Error {
-    #[error("failed to canonicalize video fixture {path:?}")]
-    Fixture {
-        path: PathBuf,
-        #[source]
-        source: std::io::Error,
-    },
-    #[error("video fixture is not a regular file: {0:?}")]
-    FixtureNotFile(PathBuf),
-    #[error("video fixture path is not valid UTF-8: {0:?}")]
-    FixtureNotUtf8(PathBuf),
-    #[error("failed to serialize a MediaMTX configuration value")]
-    SerializeConfig(#[source] serde_json::Error),
+    #[error("fixture publisher failed")]
+    Publisher(#[from] std::io::Error),
+    #[error("fixture publisher exited unexpectedly: {0}")]
+    PublisherExit(ExitStatus),
     #[error("failed to create temporary MediaMTX configuration")]
     CreateConfig(#[source] std::io::Error),
     #[error("failed to write temporary MediaMTX configuration")]

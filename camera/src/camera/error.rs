@@ -6,4 +6,6 @@ pub(crate) enum Error {
     UnsupportedChannel,
     #[error("rpan must be between -360 and 360")]
     PanOutOfRange,
+    #[error("rzoom must be between -9999 and 9999")]
+    ZoomOutOfRange,
 }

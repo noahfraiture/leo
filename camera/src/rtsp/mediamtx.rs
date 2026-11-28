@@ -1,6 +1,5 @@
 use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
-    path::PathBuf,
     process::Stdio,
     time::Duration,
 };
@@ -22,8 +21,8 @@ pub(crate) struct Server {
 }
 
 impl Server {
-    pub(crate) async fn start(address: SocketAddr, video: PathBuf) -> Result<Self, Error> {
-        let config = ConfigFile::create(address, &video)?;
+    pub(crate) async fn start(address: SocketAddr) -> Result<Self, Error> {
+        let config = ConfigFile::create(address)?;
         let mut command = Command::new("mediamtx");
         command
             .arg(config.path())
@@ -92,7 +91,7 @@ async fn wait_until_ready(
     }
 }
 
-fn probe_address(mut address: SocketAddr) -> SocketAddr {
+pub fn probe_address(mut address: SocketAddr) -> SocketAddr {
     if address.ip().is_unspecified() {
         address.set_ip(match address.ip() {
             IpAddr::V4(_) => IpAddr::V4(Ipv4Addr::LOCALHOST),
@@ -104,7 +103,7 @@ fn probe_address(mut address: SocketAddr) -> SocketAddr {
 
 #[cfg(test)]
 mod tests {
-    use std::{env, fs, net::SocketAddr, process::Stdio, time::Duration};
+    use std::{env, net::SocketAddr, process::Stdio, time::Duration};
 
     use tokio::{
         net::TcpListener,
@@ -147,10 +146,7 @@ mod tests {
     }
 
     fn config() -> ConfigFile {
-        let directory = tempfile::tempdir().unwrap();
-        let video = directory.path().join("video.mp4");
-        fs::write(&video, b"video").unwrap();
-        ConfigFile::create("127.0.0.1:8554".parse().unwrap(), &video).unwrap()
+        ConfigFile::create("127.0.0.1:8554".parse().unwrap()).unwrap()
     }
 
     #[test]

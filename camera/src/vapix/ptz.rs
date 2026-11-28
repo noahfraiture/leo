@@ -1,5 +1,3 @@
-use std::sync::{Arc, Mutex};
-
 use axum::{
     Router,
     extract::{Query, State, rejection::QueryRejection},
@@ -13,11 +11,10 @@ use crate::camera::Camera;
 
 use super::Error;
 
-const AVAILABLE_COMMANDS: &str = "Available commands:{camera=[n]}rpan=[offset]";
+const AVAILABLE_COMMANDS: &str =
+    "Available commands:\n{camera=[n]}\nrpan=[offset]\nrtilt=[offset]\nrzoom=[offset]";
 
-pub(crate) type CameraState = Arc<Mutex<Camera>>;
-
-pub(crate) fn router() -> Router<CameraState> {
+pub(crate) fn router() -> Router<Camera> {
     Router::new().route("/com/ptz.cgi", get(handle))
 }
 
@@ -27,65 +24,53 @@ pub(super) fn text_response(status: StatusCode, body: impl Into<String>) -> Resp
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct PtzParams {
+struct PtzParams {
     #[serde(rename = "camera")]
-    /// Channel used for the camera, the value is ignored.
+    /// This fixture exposes channel 1.
     camera_channel: Option<u8>,
 
     info: Option<u8>,
     rpan: Option<f64>,
     rtilt: Option<f64>,
+    rzoom: Option<i32>,
 }
 
-pub(super) async fn handle(
-    State(camera): State<CameraState>,
+async fn handle(
+    State(camera): State<Camera>,
     query: Result<Query<PtzParams>, QueryRejection>,
 ) -> Result<Response, Error> {
     let Query(params) = query.map_err(|_| Error::MalformedQuery)?;
-    Camera::validate_channel(params.camera_channel.unwrap_or(1))?;
+    let channel = params.camera_channel.unwrap_or(1);
+    Camera::validate_channel(channel)?;
 
     if params.info.is_some() {
         return information(&params);
     }
 
-    if params.rpan.is_none() && params.rtilt.is_none() {
+    if params.rpan.is_none() && params.rtilt.is_none() && params.rzoom.is_none() {
         return Err(Error::UnsupportedCommand);
     }
 
-    if params.rpan.is_some() {
-        rpan(camera.clone(), &params)?;
+    if let Some(offset) = params.rpan {
+        camera.pan(channel, offset)?;
     }
-    if params.rtilt.is_some() {
-        rtilt(camera.clone(), &params)?;
+    if let Some(offset) = params.rtilt {
+        camera.tilt(channel, offset)?;
+    }
+    if let Some(offset) = params.rzoom {
+        camera.relative_zoom(offset)?;
     }
 
     Ok(text_response(StatusCode::NO_CONTENT, ""))
 }
 
 fn information(params: &PtzParams) -> Result<Response, Error> {
-    Camera::validate_channel(params.camera_channel.unwrap_or(1))?;
-    if params.info.unwrap() != 1 {
+    if params.info != Some(1) {
         return Err(Error::InvalidInfo);
     }
-    if params.rpan.is_some() || params.rtilt.is_some() {
+    if params.rpan.is_some() || params.rtilt.is_some() || params.rzoom.is_some() {
         return Err(Error::MixedInfoAndMovement);
     }
 
     Ok(text_response(StatusCode::OK, AVAILABLE_COMMANDS))
-}
-
-fn rpan(camera: CameraState, params: &PtzParams) -> Result<Response, Error> {
-    let offset = params.rpan.ok_or(Error::UnsupportedCommand)?;
-    let mut camera = camera.lock().map_err(|_| Error::CameraUnavailable)?;
-    camera.pan(params.camera_channel.unwrap_or(1), offset)?;
-
-    Ok(text_response(StatusCode::NO_CONTENT, ""))
-}
-
-fn rtilt(camera: CameraState, params: &PtzParams) -> Result<Response, Error> {
-    let offset = params.rtilt.ok_or(Error::UnsupportedCommand)?;
-    let mut camera = camera.lock().map_err(|_| Error::CameraUnavailable)?;
-    camera.tilt(params.camera_channel.unwrap_or(1), offset)?;
-
-    Ok(text_response(StatusCode::NO_CONTENT, ""))
 }

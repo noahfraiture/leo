@@ -1,7 +1,4 @@
-use std::{
-    net::SocketAddr,
-    sync::{Arc, Mutex},
-};
+use std::net::SocketAddr;
 
 use axum::{Router, http::StatusCode, routing::get};
 use tokio::net::TcpListener;
@@ -17,7 +14,7 @@ fn app(camera: Camera) -> Router {
     Router::new()
         .route("/health", get(|| async { StatusCode::OK }))
         .nest("/axis-cgi", vapix::router())
-        .with_state(Arc::new(Mutex::new(camera)))
+        .with_state(camera)
 }
 
 #[cfg(test)]
@@ -73,7 +70,7 @@ mod tests {
         for (uri, expected_body) in [
             (
                 "/axis-cgi/com/ptz.cgi?info=1",
-                "Available commands:{camera=[n]}rpan=[offset]",
+                "Available commands:\n{camera=[n]}\nrpan=[offset]\nrtilt=[offset]\nrzoom=[offset]",
             ),
             ("/axis-cgi/com/ptz.cgi", "Error:Unsupported PTZ command"),
             (

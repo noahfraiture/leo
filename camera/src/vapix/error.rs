@@ -19,8 +19,6 @@ pub(super) enum Error {
     MixedInfoAndMovement,
     #[error("Unsupported PTZ command")]
     UnsupportedCommand,
-    #[error("Camera state unavailable")]
-    CameraUnavailable,
     #[error(transparent)]
     Camera(#[from] camera::Error),
 }
