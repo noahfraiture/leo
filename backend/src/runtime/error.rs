@@ -27,3 +27,26 @@ pub enum AssetError {
         available_gib: f64,
     },
 }
+
+/// Failures preparing or starting the private local inference service.
+#[derive(Debug, thiserror::Error)]
+pub enum ServerError {
+    #[error(transparent)]
+    Assets(#[from] AssetError),
+    #[error(
+        "Leo's bundled model runtime is missing. Reinstall the application or run 'just runtime' in a development checkout."
+    )]
+    MissingRuntime,
+    #[error("The local model runtime is shutting down.")]
+    ShuttingDown,
+    #[error("Could not start the local model runtime: {0}")]
+    Process(#[from] io::Error),
+    #[error(
+        "The local model runtime exited during startup{0}. Check available memory or try Fast preview."
+    )]
+    Exited(String),
+    #[error("The local model took too long to load. Check available memory or try Fast preview.")]
+    LoadTimeout,
+    #[error("The local model runtime did not confirm the selected model.")]
+    UnverifiedModel,
+}
