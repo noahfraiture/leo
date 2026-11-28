@@ -17,7 +17,6 @@ pub fn launch(settings_path: PathBuf) {
 }
 
 const COMPLETE_ANALYSIS_SCENARIO: &str = "complete-analysis";
-const REVIEW_TEXT_SCENARIO: &str = "review-text";
 const SETTINGS_TEXT_SCENARIO: &str = "settings-text";
 const CAMERA_EVENTS_SCENARIO: &str = "camera-events";
 const MODEL_SET_EVENTS_SCENARIO: &str = "model-set-events";
@@ -97,6 +96,7 @@ pub fn DesktopE2eDriver() -> Element {
                 "const previewReaderProgram = {preview_program};\n{}\n{}\n{}\n{}\n{}",
                 include_str!("e2e/preview_lifecycle.js"),
                 include_str!("media/pixel_probe.js"),
+                include_str!("e2e/footage.js"),
                 include_str!("e2e/editing.js"),
                 DRIVER_SCRIPT
             );
@@ -154,7 +154,6 @@ pub fn DesktopE2eDriver() -> Element {
 fn selected_driver_scenario(configured: Option<&str>) -> Option<&'static str> {
     match configured.unwrap_or(COMPLETE_ANALYSIS_SCENARIO) {
         COMPLETE_ANALYSIS_SCENARIO => Some(COMPLETE_ANALYSIS_SCENARIO),
-        REVIEW_TEXT_SCENARIO => Some(REVIEW_TEXT_SCENARIO),
         SETTINGS_TEXT_SCENARIO => Some(SETTINGS_TEXT_SCENARIO),
         CAMERA_EVENTS_SCENARIO => Some(CAMERA_EVENTS_SCENARIO),
         MODEL_SET_EVENTS_SCENARIO => Some(MODEL_SET_EVENTS_SCENARIO),

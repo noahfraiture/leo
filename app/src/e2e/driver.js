@@ -51,202 +51,188 @@ const stopSession = async () => {
 };
 
 const openAnalysis = async () => {
+    if (enabled("analysis-evaluate-tab")) return;
     (await waitFor(() => Array.from(document.querySelectorAll("a"))
         .find((candidate) => candidate.textContent.trim() === "Analyze"), "Analyze navigation")).click();
-    await waitFor(() => document.getElementById("exercise-create"), "exercise setup");
+    await waitFor(() => enabled("analysis-evaluate-tab"), "Analyze navigation tabs");
 };
 
-const openSettings = async () => {
+const openSettings = async (...sections) => {
     (await waitFor(() => Array.from(document.querySelectorAll("a"))
         .find((link) => link.textContent.trim() === "Settings"), "Settings navigation")).click();
     await waitFor(() => document.getElementById("application-settings-title"), "settings form");
+    for (const name of sections) {
+        const section = await waitFor(() => document.getElementById("settings-" + name), name + " settings");
+        if (!section.open) section.querySelector("summary").click();
+        await waitFor(() => section.open, name + " settings expanded");
+    }
 };
 
 const configureExercise = async (twoCriteria = false) => {
     await openAnalysis();
-    const refresh = await waitFor(() => enabled("session-refresh"), "session refresh available");
-    const completedBefore = refresh.dataset.refreshCompleted;
-    refresh.click();
-    await waitFor(() => {
-        const current = enabled("session-refresh");
-        return current && current.dataset.refreshCompleted !== completedBefore;
-    }, "background session refresh acknowledgement");
-    if (document.body.innerText.includes("Session list could not be refreshed")) {
-        throw new Error("Background session refresh failed");
-    }
-    await waitFor(() => document.querySelector('button[aria-label^="Session "]'), "completed recording retained after refresh");
-    (await waitFor(() => document.getElementById("analysis-configure-tab"), "configuration tab")).click();
-    (await waitFor(() => document.getElementById("exercise-create"), "create exercise")).click();
+    (await waitFor(() => enabled("analysis-configure-tab"), "Exercise editor tab")).click();
+    (await waitFor(() => enabled("exercise-create"), "create exercise")).click();
     await input(await waitFor(() => document.getElementById("exercise-name"), "exercise name"), "Operator workflow test");
-    await input(document.getElementById("exercise-pasted-checklist"), twoCriteria
-        ? "Keep movement controlled\nKeep the work area visible"
-        : "Keep movement controlled");
-    (await waitFor(() => enabled("exercise-add-pasted"), "pasted checklist ready")).click();
+    const requirements = ["Keep movement controlled. Pauses are allowed."];
+    if (twoCriteria) requirements.push("Keep the work area visible");
+    for (const requirement of requirements) {
+        enabled("checkpoint-add").click();
+        const field = await waitFor(() => {
+            const field = document.getElementById("checkpoint-rule");
+            return field?.value === "" && field;
+        }, "selected blank checkpoint");
+        await input(field, requirement);
+    }
+    document.querySelector("[data-checkpoint]").click();
+    document.getElementById("exercise-context").closest("details").open = true;
     await input(document.getElementById("exercise-context"), "Indoor workbench with the operator visible from two cameras.");
     const order = document.getElementById("exercise-order");
     order.value = "explicit"; order.dispatchEvent(new Event("change", { bubbles: true }));
-    (await waitFor(() => button("3. Clarify"), "clarification step")).click();
-    (await waitFor(() => button("Format and review"), "formatting action")).click();
-    (await waitFor(() => document.getElementById("exercise-apply-proposal"), "formatting proposal")).click();
-    await waitFor(() => !document.getElementById("exercise-apply-proposal"), "proposal applied to draft");
-    await input(await waitFor(() => document.querySelector('textarea[aria-label="Step 1"]'), "operator step editor"), "Keep movement controlled. Pauses are allowed.");
-    await input(document.querySelector('section[aria-label="Operator clarification answers"] textarea'), "Pauses are allowed.");
-    (await waitFor(() => button("4. Confirm"), "confirmation step")).click();
-    (await waitFor(() => button("I reviewed the final wording"), "explicit reconciliation")).click();
-    (await waitFor(() => enabled("exercise-publish"), "valid exercise")).click();
-    await waitFor(() => document.body.innerText.includes("Configuration saved and ready for analysis."), "published exercise");
+    (await waitFor(() => enabled("exercise-check-ambiguity"), "ambiguity check")).click();
+    await input(await waitFor(() => document.querySelector('section[aria-label="Clarification"] textarea'), "optional question on the checkpoint"), "Pauses are allowed.");
+    (await waitFor(() => enabled("exercise-publish"), "save exercise")).click();
+    await waitFor(() => document.body.innerText.includes("Exercise ready for analysis."), "published exercise");
+};
+
+const recordingRow = () => document.querySelector('button[aria-label^="Session "]');
+
+const refreshRecordings = async () => {
+    const refresh = await waitFor(() => enabled("session-refresh"), "recording list refresh");
+    const previous = refresh.dataset.refreshCompleted;
+    refresh.click();
+    await waitFor(() => {
+        const current = enabled("session-refresh");
+        return current && current.dataset.refreshCompleted !== previous;
+    }, "completed recording list refresh");
+    if (document.body.innerText.includes("Session list could not be refreshed")) {
+        throw new Error("Recording list refresh failed");
+    }
 };
 
 const beginAnalysis = async () => {
-    (await waitFor(() => document.getElementById("analysis-evaluate-tab"), "evaluation tab")).click();
-    (await waitFor(() => document.querySelector('button[aria-label^="Session "]'), "completed recording")).click();
-    (await waitFor(() => enabled("analysis-start"), "analysis start")).click();
+    (await waitFor(() => enabled("analysis-evaluate-tab"), "Recordings tab")).click();
+    await refreshRecordings();
+    (await waitFor(recordingRow, "completed recording in the inbox")).click();
+    const launch = await waitFor(() => enabled("analysis-start") || enabled("analysis-new"), "analysis launch for the recording");
+    if (launch.id === "analysis-new") launch.click();
+    (await waitFor(() => enabled("analysis-start"), "start analysis for the selected recording")).click();
 };
+
+const checkpointRows = () => Array.from(document.querySelectorAll("button[data-assessment-criterion]"));
+const checkpointReview = () => document.querySelector('section[aria-label="Checkpoint review"]');
 
 const waitForCompletedAnalysis = async () => {
-    await waitFor(() => document.querySelector('section[aria-label="Analysis run progress"]')?.innerText.includes("Ready for review"), "completed run", 120000);
-    return waitFor(() => document.querySelector('[data-assessment-criterion]'), "rendered criterion assessment");
+    await waitFor(() => checkpointReview() && checkpointRows().length, "ready checkpoint review", 120000);
+    const progress = document.querySelector('section[aria-label="Analysis run progress"]');
+    if (!progress?.closest("details:not([open])") || enabled("analysis-resume")) {
+        throw new Error("The ready run did not collapse its processing details");
+    }
 };
 
-const queuedCriterionControls = async (rows) => {
-    await input(document.getElementById("analysis-correction-reason"), "First criterion draft");
-    const oldMark = await waitFor(() => enabled("analysis-mark-reviewed"), "first criterion review action");
-    const oldSave = await waitFor(() => enabled("analysis-save-correction"), "first criterion save action");
-    rows[1].click();
-    await waitFor(() => document.getElementById("analysis-correction-reason")?.value === "", "second criterion's own draft");
-    await input(document.getElementById("analysis-correction-reason"), "Second criterion draft");
-    oldMark.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await sleep(100);
-    if (!document.body.innerText.includes("0 of 2 criteria reviewed")) {
-        throw new Error("An old review action marked a different criterion");
+const pinPlaybackMoment = async () => {
+    await checkSynchronizedFootage();
+    const timeline = document.querySelector('[data-transport="timeline"]');
+    const pinnedMs = timeline.valueAsNumber;
+    if (!(pinnedMs > 0 && pinnedMs < Number(timeline.max))) {
+        throw new Error(`Expected a paused moment inside the recording, got ${pinnedMs} ms`);
     }
-    oldSave.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await sleep(100);
-    if (document.body.innerText.includes("Saved correction history")
-        || document.getElementById("analysis-correction-reason").value !== "Second criterion draft") {
-        throw new Error("An old save action consumed a different criterion's draft");
-    }
-    rows[0].click();
-    await waitFor(() => document.getElementById("analysis-correction-reason")?.value === "First criterion draft", "first criterion's retained draft");
+    document.querySelector('[data-transport="pin"]').click();
+    const moment = await waitFor(() => enabled("review-moment"), "pinned review moment");
+    await input(timeline, String(Math.floor(pinnedMs / 2)));
+    if (timeline.valueAsNumber === pinnedMs) throw new Error("The shared playhead did not move away from the pin");
+    moment.click();
+    await waitFor(() => timeline.valueAsNumber === pinnedMs, "seek back to the pinned recording time");
+    return pinnedMs;
 };
 
-const queuedCorrectionCitationRemoval = async (previousAttach) => {
-    const picker = document.querySelector('section[aria-label="Candidate recording playback"] select');
-    const another = Array.from(picker.options).find((option) => option.value && option.value !== picker.value);
-    if (!another) throw new Error("The citation removal fixture needs two candidate timestamps");
-    picker.value = another.value;
+const openOverallAssessment = async () => {
+    const details = await waitFor(() => document.querySelector("details#overall-assessment"), "overall assessment");
+    if (!details.open) details.querySelector("summary").click();
+    return waitFor(() => enabled("student-outcome"), "overall decision");
+};
+
+const reviewCheckpoints = async () => {
+    const rows = checkpointRows();
+    if (rows.length !== 2 || rows[0].getAttribute("aria-pressed") !== "true") {
+        throw new Error("Expected two checkpoints with the first selected");
+    }
+    const findings = checkpointReview().querySelectorAll('section[aria-label="Model finding"]');
+    if (findings.length !== 1 || document.getElementById("analysis-recheck")) {
+        throw new Error("Expected one model finding for the selected checkpoint");
+    }
+    const modelReason = findings[0].querySelector("p").textContent;
+    const pinnedMs = await pinPlaybackMoment();
+    checkpointReview().querySelector('[data-judgment="unmet"]').click();
+    const comment = await typeAcrossDelayedRender(document.getElementById("correction-reason"), "Gap");
+    if (comment !== "Gap") throw new Error(`Checkpoint typing changed to ${comment}`);
+    (await waitFor(() => enabled("analysis-save-review"), "save first checkpoint")).click();
+    await waitFor(() => checkpointReview()?.innerText.includes("Checkpoint 2 of 2"), "advance to the next unreviewed checkpoint");
+    const selected = checkpointRows()[1].getAttribute("aria-pressed");
+    const nextComment = document.getElementById("correction-reason").value;
+    const nextPin = document.getElementById("review-moment")?.textContent;
+    if (selected !== "true" || nextComment || nextPin) {
+        throw new Error(`Second checkpoint opened with selected=${selected}, comment=${JSON.stringify(nextComment)}, pin=${nextPin ?? "none"}`);
+    }
+    checkpointReview().querySelector('[data-judgment="unknown"]').click();
+    (await waitFor(() => enabled("analysis-save-review"), "save a judgment without a comment or timestamp")).click();
+    const summary = await waitFor(() => {
+        const section = document.querySelector('section[aria-label="Review summary"]');
+        return section?.innerText.includes("2 of 2 reviewed") && section;
+    }, "both checkpoints reviewed without an overall assessment");
+    if (summary.querySelector("details").open || summary.innerText.includes("Overall decision:")) {
+        throw new Error("Completing the checkpoints unexpectedly filled the optional overall decision");
+    }
+    const outcome = await openOverallAssessment();
+    outcome.value = "practice";
+    outcome.dispatchEvent(new Event("change", { bubbles: true }));
+    await input(document.getElementById("student-note"), "Repeat the second step.");
+    (await waitFor(() => enabled("student-save"), "save overall decision")).click();
+    await waitFor(() => summary.innerText.includes("Overall decision:") && document.getElementById("student-save")?.disabled,
+        "saved overall decision");
+    return { pinnedMs, modelReason };
+};
+
+const verifyRunHistory = async (reviewedRun) => {
+    (await waitFor(() => enabled("analysis-new"), "new analysis for the same recording")).click();
+    (await waitFor(() => enabled("analysis-start"), "start second analysis")).click();
+    await waitFor(() => {
+        const current = document.getElementById("analysis-run-history")?.value;
+        return current && current !== reviewedRun && checkpointReview();
+    }, "second run's checkpoint review", 120000);
+    const history = document.getElementById("analysis-run-history");
+    const freshRun = history.value;
+    if (history.options.length !== 2 || !Array.from(history.options).some((option) => option.value === reviewedRun)) {
+        throw new Error("Run history lost the earlier analysis");
+    }
+    await openOverallAssessment();
+    if (!document.querySelector('section[aria-label="Review summary"]').innerText.includes("0 of 2 reviewed")
+        || document.getElementById("correction-reason").value || document.getElementById("review-moment")
+        || document.getElementById("student-note").value) {
+        throw new Error("The new run inherited review details from the first run");
+    }
+
+    (await waitFor(() => enabled("analysis-back"), "back to Recordings")).click();
+    (await waitFor(() => {
+        const row = recordingRow();
+        return row?.getAttribute("aria-label").includes("Ready for review") && row;
+    }, "recording with a completed run")).click();
+    const picker = await waitFor(() => enabled("analysis-run-history"), "past runs for the reopened recording");
+    picker.value = reviewedRun;
     picker.dispatchEvent(new Event("change", { bubbles: true }));
-    const attach = await waitFor(() => button("Attach selected timestamp")?.disabled === false
-        ? button("Attach selected timestamp") : null, "attach another correction citation");
-    previousAttach.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await sleep(100);
-    if (document.querySelectorAll('[aria-label^="Remove correction citation"]').length !== 1) {
-        throw new Error("An old Attach action attached the replacement timestamp");
-    }
-    attach.click();
-    const removals = await waitFor(() => {
-        const buttons = document.querySelectorAll('[aria-label^="Remove correction citation"]');
-        return buttons.length === 2 ? buttons : null;
-    }, "two attached correction citations");
-    const oldRemove = removals[0];
-    oldRemove.click();
-    await waitFor(() => document.querySelectorAll('[aria-label^="Remove correction citation"]').length === 1, "first correction citation removed");
-    oldRemove.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await sleep(100);
-    if (document.querySelectorAll('[aria-label^="Remove correction citation"]').length !== 1) {
-        throw new Error("A late citation removal deleted the surviving timestamp");
-    }
-};
-
-const inspectAndCorrect = async (playVideo) => {
-    (await waitForCompletedAnalysis()).click();
-    const criteria = Array.from(document.querySelectorAll('[data-assessment-criterion]'));
-    if (criteria.length === 2) await queuedCriterionControls(criteria);
-    (await waitFor(() => document.querySelector('[data-evidence-id]'), "candidate citation")).click();
-    if (playVideo) {
-        const video = await waitFor(() => {
-            const candidate = document.querySelector('video[id^="analysis-evidence-video-"]');
-            return candidate?.readyState >= 2 && candidate.videoWidth > 0 ? candidate : null;
-        }, "decoded candidate footage", 45000);
-        video.scrollIntoView({ block: "center", behavior: "instant" });
-        await sleep(100);
-        const rect = video.getBoundingClientRect();
-        if (rect.bottom <= 0 || rect.top >= innerHeight) throw new Error("Candidate player is outside the viewport");
-        const before = video.currentTime;
-        try {
-            await video.play();
-        } catch (error) {
-            throw new Error(`Candidate playback rejected: ${error.name}: ${error.message}; ${JSON.stringify({
-                visibility: document.visibilityState, focused: document.hasFocus(),
-                readyState: video.readyState, width: video.videoWidth, height: video.videoHeight,
-                paused: video.paused, muted: video.muted, duration: video.duration,
-                currentTime: video.currentTime, connected: video.isConnected,
-                mediaError: video.error?.code ?? null,
-                userActivation: navigator.userActivation ? {
-                    active: navigator.userActivation.isActive, previous: navigator.userActivation.hasBeenActive,
-                } : null,
-            })}`);
-        }
-        await waitFor(() => video.currentTime > before + 0.1, "actual video playback");
-        video.pause();
-        const target = Math.max(0, video.duration / 2);
-        video.currentTime = target;
-        await waitFor(() => !video.seeking && Math.abs(video.currentTime - target) < 0.2, "video seek");
-        const decoded = await waitForVideoPixels(video);
-        globalThis.leoPlaybackDiagnostics = decoded;
-        if (!decoded.pixels?.nonBlack) throw new Error("Candidate player pixel check failed after waiting for decoded pixels: " + JSON.stringify(decoded));
-    }
-    (await waitFor(() => enabled("analysis-recheck"), "closer look availability")).click();
     await waitForCompletedAnalysis();
-    await waitFor(() => document.body.innerText.includes("Independent closer look: Met"), "preserved independent result");
-    if (!document.getElementById("analysis-recheck").disabled) throw new Error("Closer look allowance reset");
-    const judgment = document.getElementById("analysis-correction-judgment");
-    if (judgment.value !== "cannotVerify") throw new Error("Correction selector does not show the saved draft default");
-    judgment.value = "cannotVerify";
-    judgment.dispatchEvent(new Event("change", { bubbles: true }));
-    const reason = document.getElementById("analysis-correction-reason");
-    const correctionTyping = await typeAcrossDelayedRender(reason);
-    await input(reason, `Operator review: ${correctionTyping}`);
-    const attach = await waitFor(() => button("Attach selected timestamp"), "correction evidence");
-    attach.click();
-    await waitFor(() => document.querySelector('[aria-label^="Remove correction citation"]'), "attached correction citation");
-    await queuedCorrectionCitationRemoval(attach);
-    const consumedSave = await waitFor(() => enabled("analysis-save-correction"), "valid human correction");
-    consumedSave.click();
-    await waitFor(() => document.body.innerText.includes("Saved correction history"), "durable correction");
-    await waitFor(() => document.getElementById("analysis-correction-reason")?.value === "", "saved correction reason cleared", 5000);
-    await input(document.getElementById("analysis-correction-reason"), "Unsaved follow-up reason");
-    consumedSave.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await sleep(200);
-    if (document.getElementById("analysis-correction-reason")?.value !== "Unsaved follow-up reason") {
-        throw new Error("A consumed Save action saved the replacement correction draft");
-    }
-    (await waitFor(() => enabled("analysis-mark-reviewed"), "criterion review")).click();
-    await waitFor(() => document.body.innerText.includes(`1 of ${criteria.length} criteria reviewed`), "durable review mark");
-    document.getElementById("analysis-mark-reviewed").dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await sleep(100);
-    if (criteria.length === 2) {
-        document.querySelectorAll('[data-assessment-criterion]')[1].click();
-        await waitFor(() => document.getElementById("analysis-correction-reason")?.value === "Second criterion draft", "second criterion draft retained after first review");
-        (await waitFor(() => enabled("analysis-mark-reviewed"), "second criterion review action")).click();
-        await waitFor(() => document.body.innerText.includes("2 of 2 criteria reviewed"), "both criteria reviewed explicitly");
-        document.querySelectorAll('[data-assessment-criterion]')[0].click();
-        await waitFor(() => document.getElementById("analysis-correction-reason")?.value === "Unsaved follow-up reason", "first review draft restored");
-    }
-    const note = document.getElementById("student-note");
-    const assessmentTyping = await typeAcrossDelayedRender(note);
-    await input(note, `Overall review: ${assessmentTyping}`);
-    (await waitFor(() => enabled("student-save"), "operator assessment ready")).click();
-    await waitFor(() => document.body.innerText.includes("Saved operator assessment"), "saved human assessment");
-    await waitFor(() => document.getElementById("student-save").disabled, "unchanged assessment cannot be saved twice", 5000);
-    document.getElementById("student-save").dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await sleep(100);
-    if (correctionTyping !== "abc" || assessmentTyping !== "abc") {
-        throw new Error(`Older renders replaced human review typing: correction=${correctionTyping}; assessment=${assessmentTyping}`);
-    }
+    await waitFor(() => document.querySelector('section[aria-label="Review summary"]')?.innerText.includes("2 of 2 reviewed"),
+        "reviewed historical run");
+    checkpointRows()[0].click();
+    await waitFor(() => checkpointReview()?.querySelector('[data-judgment="unmet"][aria-pressed="true"]')
+        && document.getElementById("correction-reason")?.value === "Gap"
+        && enabled("review-moment"), "historical checkpoint comment and pinned moment");
+    const outcome = await openOverallAssessment();
+    await waitFor(() => outcome.value === "practice" && document.getElementById("student-note")?.value === "Repeat the second step.",
+        "historical overall decision and note");
+    return freshRun;
 };
 
-const completeAnalysis = async (playVideo = true) => {
+const completeAnalysis = async () => {
     await waitForLivePreviews();
     const publicPreview = await fetch("http://127.0.0.1:8889/camera-0/whep", {
         method: "POST",
@@ -258,48 +244,23 @@ const completeAnalysis = async (playVideo = true) => {
         throw new Error(`Unauthenticated preview request was not rejected: ${publicPreview.status}`);
     }
     await startSession();
-    await sleep(3000);
+    await sleep(4000);
     await openAnalysis();
-    const refresh = await waitFor(() => enabled("session-refresh"), "active recording catalogue refresh");
-    const refreshedBefore = refresh.dataset.refreshCompleted;
-    refresh.click();
-    await waitFor(() => {
-        const current = enabled("session-refresh");
-        return current && current.dataset.refreshCompleted !== refreshedBefore;
-    }, "active recording catalogue refreshed");
-    if (document.body.innerText.includes("Session list could not be refreshed")) {
-        throw new Error("Active recording catalogue refresh failed");
-    }
-    if (document.body.innerText.includes("Recordings needing repair")) {
-        throw new Error("The current healthy recording was listed as needing repair");
+    document.getElementById("analysis-evaluate-tab").click();
+    await refreshRecordings();
+    if (recordingRow() || document.body.innerText.includes("Recordings needing repair")) {
+        throw new Error("The active recording appeared in the completed recording list");
     }
     Array.from(document.querySelectorAll("a")).find((link) => link.textContent.trim() === "Monitor").click();
-    await waitFor(() => document.body.innerText.includes("Session active"), "capture remained active across catalogue refresh");
+    await waitFor(() => document.body.innerText.includes("Session active"), "capture still active after refreshing recordings");
     await stopSession();
-    await configureExercise(!playVideo);
+    await configureExercise(true);
     await beginAnalysis();
-    await inspectAndCorrect(playVideo);
-    const history = document.getElementById("analysis-run-history");
-    const firstRun = history.value;
-    (await waitFor(() => document.getElementById("analysis-configure-tab"), "configuration tab")).click();
-    (await waitFor(() => button("3. Clarify"), "edit final checklist")).click();
-    await input(await waitFor(() => document.querySelector('textarea[aria-label="Step 1"]'), "existing criterion"), "Movement is visible. Pauses are allowed.");
-    (await waitFor(() => button("4. Confirm"), "confirm revised configuration")).click();
-    (await waitFor(() => enabled("exercise-publish"), "save edited configuration")).click();
-    await waitFor(() => document.body.innerText.includes("Configuration saved and ready for analysis."), "revised configuration");
-    await beginAnalysis();
-    await waitFor(() => document.getElementById("analysis-run-history")?.value !== firstRun, "new run identity");
     await waitForCompletedAnalysis();
-    if (document.getElementById("student-note").value !== "") throw new Error("New run inherited another run's assessment note");
-    const chooser = document.getElementById("analysis-run-history");
-    if (chooser.options.length !== 2) throw new Error("Rerun did not preserve both histories");
-    chooser.value = firstRun;
-    chooser.dispatchEvent(new Event("change", { bubbles: true }));
-    (await waitFor(() => document.querySelector('[data-assessment-criterion]'), "first result")).click();
-    await waitFor(() => document.body.innerText.includes("Keep movement controlled. Pauses are allowed.") && document.body.innerText.includes("Saved correction history"), "original checklist and correction");
-    await waitFor(() => document.getElementById("student-note")?.value === "Overall review: abc"
-        && document.getElementById("analysis-correction-reason")?.value === "Unsaved follow-up reason", "original run's saved note and unsaved correction draft restored");
-    return "ok\nWorkflow complete";
+    const reviewedRun = document.getElementById("analysis-run-history").value;
+    const { pinnedMs, modelReason } = await reviewCheckpoints();
+    const freshRun = await verifyRunHistory(reviewedRun);
+    return "ok\n" + JSON.stringify({ reviewedRun, freshRun, pinnedMs, modelReason });
 };
 
 const recoverAnalysis = async () => {
@@ -309,14 +270,22 @@ const recoverAnalysis = async () => {
     await stopSession();
     await configureExercise();
     await beginAnalysis();
-    await waitFor(() => document.body.innerText.includes("Processing paused."), "failed provider request", 120000);
-    const progress = await waitFor(() => {
-        const element = document.querySelector('progress[aria-label^="Completed model requests:"]');
-        return element && Number(element.value) > 0 && Number(element.value) < Number(element.max) ? element.getAttribute("aria-label") : null;
-    }, "preserved independent results");
-    (await waitFor(() => button("Resume saved run"), "resume action")).click();
+    const progressPanel = await waitFor(() => {
+        const panel = document.querySelector('section[aria-label="Analysis run progress"]');
+        return panel?.innerText.includes("Processing paused") && enabled("analysis-resume") && panel;
+    }, "paused analysis with a resume action", 120000);
+    const progress = progressPanel.querySelector("progress");
+    if (!progress || progress.value <= 0 || progress.value >= progress.max) {
+        throw new Error("Paused progress did not show the completed and outstanding requests");
+    }
+    const completed = progress.value;
+    const runId = document.getElementById("analysis-run-history").value;
+    progressPanel.querySelector("#analysis-resume").click();
     await waitForCompletedAnalysis();
-    return `ok\n${progress}\nWorkflow resumed`;
+    if (document.getElementById("analysis-run-history").value !== runId) {
+        throw new Error("Resuming opened a different analysis run");
+    }
+    return "ok\n" + JSON.stringify({ runId, completed });
 };
 
 const recordWithoutPreview = async () => {
@@ -379,7 +348,7 @@ const recordingRehearsal = async () => {
 };
 
 const profileSettings = async (save) => {
-    await openSettings();
+    await openSettings("models", "resources");
     await waitFor(() => document.getElementById("settings-log-level")?.value === "info", "initial log-level selection");
     if (save) {
         await input(document.getElementById("workflow-policy-memory"), "4096");
@@ -429,7 +398,7 @@ const typeAcrossDelayedRender = async (field, text = "abc") => {
 
 
 const settingsText = async () => {
-    await openSettings();
+    await openSettings("connections", "models", "resources", "legacy-sets");
     const failures = [];
     const check = async (field, label, text = "abc") => {
         const actual = await typeAcrossDelayedRender(field, text);
@@ -472,8 +441,12 @@ const settingsText = async () => {
     if (failures.length) throw new Error(`Older renders replaced Settings typing: ${failures.join("; ")}`);
     (await waitFor(() => button("Save settings"), "typed settings ready to save")).click();
     await waitFor(() => document.body.innerText.includes("Settings saved."), "typed settings saved");
+    const settingsPage = document.querySelector("main");
+    settingsPage.scrollTop = settingsPage.scrollHeight;
+    await waitFor(() => settingsPage.scrollTop > 0, "scrolled Settings form");
     await openAnalysis();
-    await openSettings();
+    await waitFor(() => document.querySelector("main").scrollTop === 0, "Analyze opens at its heading");
+    await openSettings("models");
     await waitFor(() => document.getElementById("camera-1-name")?.value === "abc"
         && document.getElementById("workflow-fixture-images")?.value === "123", "saved Settings drafts restored after navigation");
     return "ok\nSettings typing survived delayed rendering, camera selection restored its own draft, and edits were saved";
@@ -499,7 +472,7 @@ const queuedCameraEvents = async () => {
 };
 
 const queuedModelSetEvents = async () => {
-    await openSettings();
+    await openSettings("models", "legacy-sets");
     const readers = () => Array.from(document.querySelectorAll("fieldset"))
         .find((field) => field.querySelector("legend")?.textContent === "Independent readers");
     const oldReader = await waitFor(() => readers()?.querySelector('input[type="checkbox"]'), "first legacy reader");
@@ -529,8 +502,6 @@ await (async () => {
     await verifyPreviewReaderLifecycle(previewReaderProgram);
     if (scenario === "complete-analysis") {
         dioxus.send(await completeAnalysis());
-    } else if (scenario === "review-text") {
-        dioxus.send(await completeAnalysis(false));
     } else if (scenario === "settings-text") {
         dioxus.send(await settingsText());
     } else if (scenario === "camera-events") {
