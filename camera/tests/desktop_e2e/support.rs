@@ -13,7 +13,7 @@ use std::{
     process::{Child, Command, ExitStatus, Stdio},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, Ordering},
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -126,6 +126,24 @@ pub fn fixture(name: &str) -> PathBuf {
         .join(name);
     assert!(path.is_file(), "missing E2E fixture: {}", path.display());
     path
+}
+
+/// Give the two local analysis cameras distinct, decodable test patterns.
+pub fn analysis_fixtures(directory: &Path) -> [PathBuf; 2] {
+    ["smptebars", "testsrc2"].map(|pattern| {
+        let path = directory.join(format!("{pattern}.mp4"));
+        let status = Command::new("ffmpeg")
+            .args(["-nostdin", "-v", "error", "-f", "lavfi", "-i"])
+            .arg(format!("{pattern}=size=320x180:rate=15"))
+            .args([
+                "-t", "2", "-c:v", "libx264", "-g", "15", "-pix_fmt", "yuv420p",
+            ])
+            .arg(&path)
+            .status()
+            .expect("generate analysis camera fixture");
+        assert!(status.success(), "could not generate {pattern} fixture");
+        path
+    })
 }
 
 fn workspace_root() -> PathBuf {
@@ -403,33 +421,29 @@ pub fn redacted_requests(requests: &[Value]) -> String {
 pub struct MockOpenAi {
     pub address: SocketAddr,
     pub requests: Arc<Mutex<Vec<Value>>>,
-    pub failed_requests: Arc<AtomicUsize>,
     shutdown: Option<oneshot::Sender<()>>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl MockOpenAi {
     pub fn start() -> Self {
-        Self::start_with_failure(None)
+        Self::start_with_failure(false)
     }
 
-    pub fn fail_once_on_request(request_number: usize) -> Self {
-        assert!(request_number > 0, "mock request numbers start at one");
-        Self::start_with_failure(Some(request_number))
+    pub fn pause_at_consolidation() -> Self {
+        Self::start_with_failure(true)
     }
 
-    fn start_with_failure(fail_on_request: Option<usize>) -> Self {
+    fn start_with_failure(pause_at_consolidation: bool) -> Self {
         let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind mock OpenAI server");
         listener
             .set_nonblocking(true)
             .expect("make mock OpenAI listener nonblocking");
         let address = listener.local_addr().expect("read mock OpenAI address");
         let requests = Arc::new(Mutex::new(Vec::new()));
-        let failed_requests = Arc::new(AtomicUsize::new(0));
         let state = MockOpenAiState {
             requests: Arc::clone(&requests),
-            fail_on_request,
-            failed_requests: Arc::clone(&failed_requests),
+            fail_consolidation: Arc::new(AtomicBool::new(pause_at_consolidation)),
         };
         let (shutdown, stopped) = oneshot::channel();
         let thread = thread::spawn(move || {
@@ -451,7 +465,6 @@ impl MockOpenAi {
         Self {
             address,
             requests,
-            failed_requests,
             shutdown: Some(shutdown),
             thread: Some(thread),
         }
@@ -472,21 +485,21 @@ impl Drop for MockOpenAi {
 #[derive(Clone)]
 struct MockOpenAiState {
     requests: Arc<Mutex<Vec<Value>>>,
-    fail_on_request: Option<usize>,
-    failed_requests: Arc<AtomicUsize>,
+    fail_consolidation: Arc<AtomicBool>,
 }
 
 async fn mock_response(
     State(state): State<MockOpenAiState>,
     Json(request): Json<Value>,
 ) -> Response {
-    let request_number = {
-        let mut requests = state.requests.lock().expect("mock requests mutex");
-        requests.push(request.clone());
-        requests.len()
-    };
-    if state.fail_on_request == Some(request_number) {
-        state.failed_requests.fetch_add(1, Ordering::SeqCst);
+    state
+        .requests
+        .lock()
+        .expect("mock requests mutex")
+        .push(request.clone());
+    if super::workflow_mock::input_document(&request)["jobKind"] == "consolidate"
+        && state.fail_consolidation.swap(false, Ordering::Relaxed)
+    {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({

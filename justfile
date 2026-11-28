@@ -15,18 +15,21 @@ vlc:
     nix develop --command vlc rtsp://127.0.0.1:8554/axis-media/media.amp
 
 # First run opens Settings; later runs use saved platform settings after restart.
-app:
+app: css
     nix develop --command dx serve -p app --desktop
 
 css:
     nix develop --command tailwindcss -i app/tailwind.css -o app/assets/tailwind.css
 
 # Run all non-ignored tests, including feature-gated safety tests.
-test-unit:
+test-unit: css
     nix develop --command cargo test --workspace --all-targets --all-features --locked
 
 # Run local media and mock desktop smoke checks.
-test-e2e:
+test-e2e: css
+    nix develop --command cargo test -p backend analysis::run::tests::references::frozen_demonstration_keeps_its_checkpoint_and_ordered_model_panels -- --ignored --exact
+    nix develop --command cargo test -p backend analysis::run::tests::references::a_sheet_from_another_run_is_rejected_by_scans_and_rechecks -- --ignored --exact
+    nix develop --command cargo test -p backend exercise::tests::demonstration_import_accepts_common_containers_and_rejects_a_playlist -- --ignored --exact
     nix develop --command cargo test -p backend analysis::video::extractor::tests::extracts_fixture_frame_as_jpeg -- --ignored --exact
     nix develop --command cargo test -p backend analysis::session::tests::full_local_ffmpeg_and_mock_model_analysis_uses_pre_and_post_gap_segments -- --ignored --exact --nocapture
     nix develop --command cargo test -p camera --test rtsp_stream zoom_changes_only_the_selected_recording -- --ignored --exact
@@ -36,7 +39,6 @@ test-e2e:
     nix develop --command cargo test -p camera --test rtsp_stream host_recorder_reconnects_into_a_second_segment -- --ignored --exact --nocapture
     nix develop --command cargo test -p app preview::bridge::tests::preview_authentication_rejects_missing_and_stale_passwords -- --ignored --exact --nocapture
     LEO_E2E_REAL_OPENAI=0 LEO_RUN_PAID_OPENAI_TEST=0 nix develop --command cargo test -p camera --features desktop-e2e --test desktop_e2e desktop_operator_flow_records_two_cameras_and_analyzes -- --ignored --exact --nocapture --test-threads=1
-    LEO_E2E_REAL_OPENAI=0 LEO_RUN_PAID_OPENAI_TEST=0 nix develop --command cargo test -p camera --features desktop-e2e --test desktop_e2e desktop_review_text_survives_delayed_render_and_run_switching -- --ignored --exact --nocapture --test-threads=1
     LEO_E2E_REAL_OPENAI=0 LEO_RUN_PAID_OPENAI_TEST=0 nix develop --command cargo test -p camera --features desktop-e2e --test desktop_e2e desktop_analysis_resumes_after_transient_provider_failure -- --ignored --exact --nocapture --test-threads=1
     LEO_E2E_REAL_OPENAI=0 LEO_RUN_PAID_OPENAI_TEST=0 nix develop --command cargo test -p camera --features desktop-e2e --test desktop_e2e desktop_recording_remains_usable_without_preview -- --ignored --exact --nocapture --test-threads=1
     LEO_E2E_REAL_OPENAI=0 LEO_RUN_PAID_OPENAI_TEST=0 nix develop --command cargo test -p camera --features desktop-e2e --test desktop_e2e library::desktop_exercise_library_keeps_healthy_configurations_available -- --ignored --exact --nocapture --test-threads=1

@@ -2,20 +2,21 @@
 
 use std::{
     env, ffi::OsStr, fs, net::TcpListener, os::unix::fs::PermissionsExt, path::Path,
-    process::Command, sync::atomic::Ordering, time::Duration,
+    process::Command, time::Duration,
 };
 
 use backend::{
-    analysis::{JobState, RunStage, RunStore},
+    analysis::{JobKind, JobState, Judgment, RunSnapshot, RunStage, RunStore, StudentOutcome},
     recording::list_segments,
     session::list_sessions,
 };
 use serde_json::{Value, json};
 
-#[path = "desktop_e2e/support.rs"]
-mod support;
 #[path = "support/zoom_fixture.rs"]
 mod zoom_fixture;
+
+#[path = "desktop_e2e/support.rs"]
+mod support;
 
 #[path = "desktop_e2e/workflow_mock.rs"]
 mod workflow_mock;
@@ -62,167 +63,261 @@ fn real_openai_endpoint_rejects_present_base_url_even_when_empty() {
 #[test]
 #[ignore = "requires a macOS GUI session, MediaMTX, FFmpeg, and FFprobe"]
 fn desktop_operator_flow_records_two_cameras_and_analyzes() {
-    run_operator_flow(COMPLETE_ANALYSIS_SCENARIO);
+    let real_openai = env::var("LEO_E2E_REAL_OPENAI").as_deref() == Ok("1");
+    let mock = (!real_openai).then(MockOpenAi::start);
+    let (report, runs) = record_and_analyze(
+        COMPLETE_ANALYSIS_SCENARIO,
+        DEFAULT_FRAME_SETS_PER_PROMPT,
+        mock.as_ref(),
+    );
+    assert_eq!(runs.len(), 2);
+    let reviewed = runs
+        .iter()
+        .find(|run| report["reviewedRun"] == run.inputs.id.to_string())
+        .expect("reviewed run selected from history");
+    let fresh = runs
+        .iter()
+        .find(|run| report["freshRun"] == run.inputs.id.to_string())
+        .expect("new run selected for the same recording");
+    assert_ne!(reviewed.inputs.id, fresh.inputs.id);
+    assert_eq!(reviewed.inputs.exercise, fresh.inputs.exercise);
+
+    let criteria = &reviewed.inputs.exercise.checklist.criteria;
+    assert_eq!(criteria.len(), 2);
+    let model_finding = reviewed
+        .checkpoint
+        .assessments
+        .iter()
+        .find(|finding| finding.criterion_id == criteria[0].id)
+        .unwrap();
+    assert_eq!(report["modelReason"], model_finding.reason);
+    let marks = &reviewed.operator_review.marks;
+    assert_eq!(marks.len(), 2, "one saved review per checkpoint");
+    let pinned_ms = report["pinnedMs"]
+        .as_u64()
+        .expect("pinned recording time in milliseconds");
+    assert!((1..reviewed.checkpoint.evidence.duration_ms).contains(&pinned_ms));
+    for (mark, criterion) in marks.iter().zip(criteria) {
+        assert_eq!(mark.criterion_id, criterion.id);
+        assert!(reviewed.is_reviewed(criterion.id));
+    }
+    let first = marks[0]
+        .decision
+        .as_ref()
+        .expect("first checkpoint decision");
+    assert_eq!(first.judgment, Judgment::NotMet);
+    assert_eq!(first.comment, "Gap");
+    assert_eq!(first.timestamp_ms, Some(pinned_ms));
+    let second = marks[1]
+        .decision
+        .as_ref()
+        .expect("second checkpoint decision");
+    assert_eq!(second.judgment, Judgment::CannotVerify);
+    assert_eq!(second.comment, "");
+    assert_eq!(second.timestamp_ms, None);
+    assert!(
+        reviewed.corrections.is_empty(),
+        "direct decisions belong in operator review"
+    );
+    assert_eq!(reviewed.operator_review.assessments.len(), 1);
+    let overall = reviewed
+        .current_student_assessment()
+        .expect("saved overall decision");
+    assert_eq!(overall.outcome, StudentOutcome::NeedsPractice);
+    assert_eq!(overall.note, "Repeat the second step.");
+    assert!(fresh.operator_review.marks.is_empty());
+    assert!(fresh.operator_review.assessments.is_empty());
+
+    if let Some(mock) = mock {
+        for run in &runs {
+            assert_eq!(run.checkpoint.assessments.len(), criteria.len());
+            let rechecks: Vec<_> = run
+                .checkpoint
+                .jobs
+                .iter()
+                .filter(|job| job.kind == JobKind::Recheck)
+                .collect();
+            assert_eq!(rechecks.len(), 1, "only the first checkpoint is eligible");
+            assert_eq!(rechecks[0].criterion_id, Some(criteria[0].id));
+            let assessed = &run.checkpoint.assessments[0];
+            assert_eq!(assessed.criterion_id, criteria[0].id);
+            assert_eq!(assessed.initial.judgment, Judgment::CannotVerify);
+            assert_eq!(assessed.recheck.as_ref().unwrap().judgment, Judgment::Met);
+            assert_eq!(assessed.judgment, Judgment::Met);
+            assert!(run.checkpoint.assessments[1].recheck.is_none());
+        }
+        let requests = mock.requests.lock().unwrap();
+        for camera in [1, 2] {
+            assert!(
+                requests
+                    .iter()
+                    .any(|request| request_contains_camera_frame(request, camera)),
+                "no recorded JPEG for camera {camera}: {}",
+                redacted_requests(&requests)
+            );
+        }
+        let checklist = serde_json::to_value(&reviewed.inputs.exercise.checklist).unwrap();
+        let clarifications =
+            serde_json::to_value(&reviewed.inputs.exercise.preparation.questions).unwrap();
+        let documents: Vec<_> = requests
+            .iter()
+            .map(workflow_mock::input_document)
+            .filter(|document| document.get("jobKind").is_some())
+            .collect();
+        assert_eq!(
+            documents
+                .iter()
+                .filter(|doc| doc["jobKind"] == "recheck")
+                .count(),
+            2
+        );
+        for document in documents {
+            assert_eq!(document["detail"]["checklist"], checklist);
+            assert_eq!(document["operatorClarifications"], clarifications);
+        }
+    }
 }
 
 #[test]
 #[ignore = "requires a macOS GUI session, MediaMTX, FFmpeg, and FFprobe"]
-fn desktop_review_text_survives_delayed_render_and_run_switching() {
-    assert_ne!(
-        env::var("LEO_E2E_REAL_OPENAI").as_deref(),
-        Ok("1"),
-        "the review-text scenario uses only the local mock provider"
+fn desktop_analysis_resumes_after_transient_provider_failure() {
+    let mock = MockOpenAi::pause_at_consolidation();
+    let (report, runs) = record_and_analyze(ANALYSIS_RECOVERY_SCENARIO, 1, Some(&mock));
+    assert_eq!(runs.len(), 1, "resume must reuse the paused run");
+    let run = &runs[0];
+    assert_eq!(report["runId"], run.inputs.id.to_string());
+    assert_eq!(
+        report["completed"],
+        run.inputs.windows.len(),
+        "the UI preserved every finished scan"
     );
-    run_operator_flow("review-text");
+
+    let requests = mock.requests.lock().unwrap();
+    let documents: Vec<_> = requests
+        .iter()
+        .map(workflow_mock::input_document)
+        .filter(|doc| doc.get("jobKind").is_some())
+        .collect();
+    let consolidations: Vec<_> = documents
+        .iter()
+        .filter(|doc| doc["jobKind"] == "consolidate")
+        .collect();
+    assert_eq!(
+        consolidations.len(),
+        2,
+        "one failed consolidation and its retry"
+    );
+    assert_eq!(
+        consolidations[0], consolidations[1],
+        "retry must use the original input"
+    );
+    assert_eq!(
+        documents.len(),
+        run.checkpoint.jobs.len() + 1,
+        "resume repeated a completed request"
+    );
+    assert_eq!(
+        run.checkpoint
+            .jobs
+            .iter()
+            .find(|job| job.kind == JobKind::Consolidate)
+            .unwrap()
+            .failures
+            .len(),
+        1
+    );
+    assert!(run.operator_review.marks.is_empty() && run.operator_review.assessments.is_empty());
 }
 
-fn run_operator_flow(scenario: &str) {
-    let real_openai = env::var("LEO_E2E_REAL_OPENAI").as_deref() == Ok("1");
-    let real_provider = if real_openai {
+/// Record two RTSP fixtures, drive the native app, and reload its completed runs after shutdown.
+fn record_and_analyze(
+    scenario: &str,
+    frame_sets_per_prompt: usize,
+    mock: Option<&MockOpenAi>,
+) -> (Value, Vec<RunSnapshot>) {
+    let (api_key, model, base_url) = if let Some(mock) = mock {
+        (
+            "local-e2e-key".to_owned(),
+            "local-e2e-model".to_owned(),
+            Some(format!("http://{}/v1", mock.address)),
+        )
+    } else {
         direct_openai_endpoint(env::var_os("OPENAI_BASE_URL").as_deref())
             .unwrap_or_else(|message| panic!("{message}"));
-        assert_eq!(
-            env::var("LEO_E2E_REAL_OPENAI").as_deref(),
-            Ok("1"),
-            "real OpenAI E2E requires LEO_E2E_REAL_OPENAI=1"
-        );
-        assert_eq!(
-            env::var("LEO_RUN_PAID_OPENAI_TEST").as_deref(),
-            Ok("1"),
-            "real OpenAI E2E requires LEO_RUN_PAID_OPENAI_TEST=1"
-        );
-        Some((
+        assert_eq!(env::var("LEO_E2E_REAL_OPENAI").as_deref(), Ok("1"));
+        assert_eq!(env::var("LEO_RUN_PAID_OPENAI_TEST").as_deref(), Ok("1"));
+        (
             required_environment("OPENAI_API_KEY"),
             required_environment("ANALYSIS_MODEL"),
-        ))
-    } else {
-        None
+            None,
+        )
     };
 
     assert_preview_ports_available();
     let settings_directory = tempfile::tempdir().expect("create desktop E2E settings directory");
-    let temporary = if real_openai {
-        None
-    } else {
-        Some(tempfile::tempdir().expect("create desktop E2E root"))
-    };
+    let temporary = mock.map(|_| tempfile::tempdir().expect("create desktop E2E root"));
     let root = temporary
         .as_ref()
-        .map(|temporary| temporary.path().to_owned())
+        .map(|dir| dir.path().to_owned())
         .unwrap_or_else(real_openai_root);
-    if real_openai {
+    if mock.is_none() {
         eprintln!("real OpenAI E2E artifacts: {}", root.display());
     }
     let logs = root.join("process-logs");
     fs::create_dir(&logs).expect("create process log directory");
-    let data_root = root.join("data");
-    fs::create_dir(&data_root).expect("create E2E data root");
+    let data = root.join("data");
+    fs::create_dir(&data).expect("create E2E data root");
 
-    let (camera_1_rtsp, mut camera_1) = start_camera("camera 1", &fixture("salon-1.mp4"), &logs);
-    let (camera_2_rtsp, mut camera_2) = start_camera("camera 2", &fixture("salon-2.mp4"), &logs);
-
-    let mock_openai = (!real_openai).then(MockOpenAi::start);
-    let mock_base_url = mock_openai
-        .as_ref()
-        .map(|mock| format!("http://{}/v1", mock.address));
-    let settings_path = if let Some((api_key, model)) = &real_provider {
-        write_desktop_settings(
-            settings_directory.path(),
-            &data_root,
-            [camera_1_rtsp, camera_2_rtsp],
-            DEFAULT_FRAME_SETS_PER_PROMPT,
-            api_key,
-            model,
-            None,
-        )
+    let [angle_1, angle_2] = if mock.is_some() {
+        support::analysis_fixtures(&root)
     } else {
-        write_desktop_settings(
-            settings_directory.path(),
-            &data_root,
-            [camera_1_rtsp, camera_2_rtsp],
-            DEFAULT_FRAME_SETS_PER_PROMPT,
-            "local-e2e-key",
-            "local-e2e-model",
-            Some(
-                mock_base_url
-                    .as_deref()
-                    .expect("mock mode should have a provider URL"),
-            ),
-        )
+        [fixture("salon-1.mp4"), fixture("salon-2.mp4")]
     };
-    drop(real_provider);
-    let driver_ready = root.join("driver-ready");
-    let driver_result = root.join("driver-result");
-    let mut app = start_desktop_app(
-        &settings_path,
-        &driver_ready,
-        &driver_result,
-        scenario,
-        mock_openai.is_some(),
-        &logs,
+    let (address_1, mut camera_1) = start_camera("camera 1", &angle_1, &logs);
+    let (address_2, mut camera_2) = start_camera("camera 2", &angle_2, &logs);
+    let settings = write_desktop_settings(
+        settings_directory.path(),
+        &data,
+        [address_1, address_2],
+        frame_sets_per_prompt,
+        &api_key,
+        &model,
+        base_url.as_deref(),
     );
-    let result = wait_for_desktop_result(&mut app, &driver_ready, &driver_result);
-    let rendered_summary = result
+    let ready = root.join("driver-ready");
+    let result = root.join("driver-result");
+    let mut app = start_desktop_app(&settings, &ready, &result, scenario, mock.is_some(), &logs);
+    let result = wait_for_desktop_result(&mut app, &ready, &result);
+    let report = result
         .strip_prefix("ok\n")
-        .unwrap_or_else(|| panic!("{result}\n{}", app.diagnostics()))
-        .trim();
-    assert!(!rendered_summary.is_empty(), "rendered summary was empty");
+        .unwrap_or_else(|| panic!("{result}\n{}", app.diagnostics()));
+    let report = serde_json::from_str(report).expect("read desktop review report");
 
-    let camera_1_status = camera_1.stop(SHUTDOWN_TIMEOUT);
-    let camera_2_status = camera_2.stop(SHUTDOWN_TIMEOUT);
-    assert!(camera_1_status.success(), "camera 1: {camera_1_status}");
-    assert!(camera_2_status.success(), "camera 2: {camera_2_status}");
-    camera_1.assert_process_group_exited(SHUTDOWN_TIMEOUT);
-    camera_2.assert_process_group_exited(SHUTDOWN_TIMEOUT);
-
-    let sessions = list_sessions(&data_root.join("sessions"))
+    for camera in [&mut camera_1, &mut camera_2] {
+        assert!(
+            camera.stop(SHUTDOWN_TIMEOUT).success(),
+            "{}",
+            camera.diagnostics()
+        );
+        camera.assert_process_group_exited(SHUTDOWN_TIMEOUT);
+    }
+    let sessions = list_sessions(&data.join("sessions"))
         .expect("list E2E sessions")
         .sessions;
-    assert_eq!(sessions.len(), 1, "expected one completed E2E session");
+    assert_eq!(sessions.len(), 1, "expected one completed recording");
     let stored = &sessions[0];
     assert_eq!(stored.session.sample_every_ms, 1_000);
-
-    let marker = fs::symlink_metadata(stored.directory.join("recording-complete"))
-        .expect("read E2E completion marker");
-    assert!(marker.file_type().is_file());
-    assert_eq!(marker.len(), 0);
-
-    let segments = list_segments(&stored.directory.join("recordings"), &[1, 2])
-        .expect("discover E2E recording segments");
-    assert!(segments.iter().any(|segment| segment.camera_id == 1));
-    assert!(segments.iter().any(|segment| segment.camera_id == 2));
+    let marker = fs::symlink_metadata(stored.directory.join("recording-complete")).unwrap();
+    assert!(marker.file_type().is_file() && marker.len() == 0);
+    let segments = list_segments(&stored.directory.join("recordings"), &[1, 2]).unwrap();
+    for camera in [1, 2] {
+        assert!(segments.iter().any(|segment| segment.camera_id == camera));
+    }
 
     let runs = RunStore::new(stored.directory.clone())
         .history(stored.session.id)
-        .expect("read saved runs")
+        .unwrap()
         .runs;
-    assert_eq!(
-        runs.len(),
-        2,
-        "rerunning creates a distinct immutable result"
-    );
-    let first = runs
-        .iter()
-        .find(|run| {
-            run.inputs.exercise.checklist.criteria[0]
-                .text
-                .starts_with("Keep movement")
-        })
-        .expect("original operator checklist");
-    let second = runs
-        .iter()
-        .find(|run| {
-            run.inputs.exercise.checklist.criteria[0]
-                .text
-                .starts_with("Movement is visible")
-        })
-        .expect("revised operator checklist");
-    assert_ne!(first.inputs.id, second.inputs.id);
-    assert_ne!(first.inputs.exercise.id, second.inputs.exercise.id);
-    assert_eq!(first.corrections.len(), 1);
-    assert_eq!(first.corrections[0].reason, "Operator review: abc");
-    assert_eq!(first.corrections[0].evidence_ids.len(), 1);
-    assert!(second.corrections.is_empty());
     for run in &runs {
         assert_eq!(run.checkpoint.stage, RunStage::Ready);
         assert!(
@@ -231,193 +326,17 @@ fn run_operator_flow(scenario: &str) {
                 .iter()
                 .all(|job| job.state == JobState::Complete)
         );
-        let expected_criteria = if scenario == "review-text" { 2 } else { 1 };
-        assert_eq!(
-            run.inputs.exercise.checklist.criteria.len(),
-            expected_criteria
-        );
-        assert_eq!(run.checkpoint.assessments.len(), expected_criteria);
     }
-    if let Some(mock) = &mock_openai {
-        assert_eq!(rendered_summary, "Workflow complete");
-        let requests = mock.requests.lock().expect("mock requests mutex");
-        for camera_id in [1, 2] {
-            assert!(
-                requests
-                    .iter()
-                    .any(|request| request_contains_camera_frame(request, camera_id)),
-                "no recorded JPEG for camera {camera_id}: {}",
-                redacted_requests(&requests)
-            );
-        }
-        let documents: Vec<_> = requests.iter().map(workflow_mock::input_document).collect();
-        assert!(
-            documents
-                .iter()
-                .any(|document| document["jobKind"] == "scan")
-        );
-        assert!(
-            documents
-                .iter()
-                .any(|document| document["jobKind"] == "consolidate")
-        );
-        assert!(
-            documents
-                .iter()
-                .any(|document| document["jobKind"] == "recheck")
-        );
-        assert_eq!(
-            documents
-                .iter()
-                .filter(|document| document.get("source").is_some())
-                .count(),
-            1
-        );
-        for document in documents
-            .iter()
-            .filter(|document| document.get("jobKind").is_some())
-        {
-            let checklist = &document["detail"]["checklist"];
-            let text = checklist["criteria"][0]["text"]
-                .as_str()
-                .expect("the operator checklist is present");
-            assert!(
-                text == "Keep movement controlled. Pauses are allowed."
-                    || text == "Movement is visible. Pauses are allowed."
-            );
-            assert_eq!(
-                document["operatorClarifications"][0]["answer"],
-                "Pauses are allowed."
-            );
-        }
-        assert_eq!(
-            first.operator_review.marks.len(),
-            first.inputs.exercise.checklist.criteria.len()
-        );
-        assert_eq!(first.operator_review.assessments.len(), 1);
-        assert_eq!(
-            first.operator_review.assessments[0].note,
-            "Overall review: abc"
-        );
-        assert!(first.current_student_assessment().is_some());
-        assert!(second.operator_review.assessments.is_empty());
-    }
-
-    let application_log = read_application_log(&data_root.join("logs"));
+    let log = read_application_log(&data.join("logs"));
     assert!(
-        !application_log.contains("A Copy Value created"),
-        "Dioxus reported a signal ownership violation:\n{application_log}"
+        !log.contains("A Copy Value created"),
+        "Dioxus signal ownership violation:\n{log}"
     );
-    assert!(application_log.contains("recorder runtime stopped"));
-    assert!(application_log.contains("preview stopped"));
-    assert!(!application_log.contains("recorder runtime shutdown failed"));
-    assert!(!application_log.contains("preview stop failed"));
-}
-
-#[test]
-#[ignore = "requires a macOS GUI session, MediaMTX, FFmpeg, and FFprobe"]
-fn desktop_analysis_resumes_after_transient_provider_failure() {
-    assert_preview_ports_available();
-    let settings_directory = tempfile::tempdir().expect("create desktop E2E settings directory");
-    let root = tempfile::tempdir().expect("create desktop E2E root");
-    let logs = root.path().join("process-logs");
-    fs::create_dir(&logs).expect("create process log directory");
-    let data_root = root.path().join("data");
-    fs::create_dir(&data_root).expect("create E2E data root");
-
-    let (camera_1_rtsp, mut camera_1) = start_camera("camera 1", &fixture("salon-1.mp4"), &logs);
-    let (camera_2_rtsp, mut camera_2) = start_camera("camera 2", &fixture("salon-2.mp4"), &logs);
-    let mock_openai = MockOpenAi::fail_once_on_request(3);
-    let mock_base_url = format!("http://{}/v1", mock_openai.address);
-    let settings_path = write_desktop_settings(
-        settings_directory.path(),
-        &data_root,
-        [camera_1_rtsp, camera_2_rtsp],
-        1,
-        "local-e2e-key",
-        "local-e2e-model",
-        Some(&mock_base_url),
-    );
-
-    let driver_ready = root.path().join("driver-ready");
-    let driver_result = root.path().join("driver-result");
-    let mut app = start_desktop_app(
-        &settings_path,
-        &driver_ready,
-        &driver_result,
-        ANALYSIS_RECOVERY_SCENARIO,
-        true,
-        &logs,
-    );
-    let result = wait_for_desktop_result(&mut app, &driver_ready, &driver_result);
-    let mut result_lines = result.lines();
-    assert_eq!(
-        result_lines.next(),
-        Some("ok"),
-        "{result}\n{}",
-        app.diagnostics()
-    );
-    let partial_progress = result_lines
-        .next()
-        .unwrap_or_else(|| panic!("driver did not report partial progress: {result}"));
-    let rendered_summary = result_lines
-        .next()
-        .unwrap_or_else(|| panic!("driver did not report the final summary: {result}"));
-    assert_eq!(
-        result_lines.next(),
-        None,
-        "unexpected driver output: {result}"
-    );
-
-    let camera_1_status = camera_1.stop(SHUTDOWN_TIMEOUT);
-    let camera_2_status = camera_2.stop(SHUTDOWN_TIMEOUT);
-    assert!(camera_1_status.success(), "camera 1: {camera_1_status}");
-    assert!(camera_2_status.success(), "camera 2: {camera_2_status}");
-    camera_1.assert_process_group_exited(SHUTDOWN_TIMEOUT);
-    camera_2.assert_process_group_exited(SHUTDOWN_TIMEOUT);
-
-    let sessions = list_sessions(&data_root.join("sessions"))
-        .expect("list E2E sessions")
-        .sessions;
-    assert_eq!(sessions.len(), 1, "expected one completed E2E session");
-    let stored = &sessions[0];
-    let runs = RunStore::new(stored.directory.clone())
-        .history(stored.session.id)
-        .expect("load resumed run")
-        .runs;
-    assert_eq!(runs.len(), 1);
-    let run = &runs[0];
-    assert_eq!(run.checkpoint.stage, RunStage::Ready);
+    assert!(log.contains("recorder runtime stopped") && log.contains("preview stopped"));
     assert!(
-        run.checkpoint
-            .jobs
-            .iter()
-            .all(|job| job.state == JobState::Complete)
+        !log.contains("recorder runtime shutdown failed") && !log.contains("preview stop failed")
     );
-    assert!(partial_progress.starts_with("Completed model requests: "));
-    assert_eq!(rendered_summary, "Workflow resumed");
-    assert_eq!(mock_openai.failed_requests.load(Ordering::SeqCst), 1);
-    let requests = mock_openai.requests.lock().expect("mock requests mutex");
-    // One formatting request, one failed request, and one accepted response per durable job.
-    assert_eq!(requests.len(), run.checkpoint.jobs.len() + 2);
-    let repeated = requests
-        .iter()
-        .filter(|request| **request == requests[2])
-        .count();
-    assert_eq!(repeated, 2, "the failed request is retried exactly once");
-    for (index, request) in requests.iter().enumerate().filter(|(index, _)| *index != 2) {
-        if request != &requests[2] {
-            assert_eq!(
-                requests.iter().filter(|other| *other == request).count(),
-                1,
-                "successful request {index} repeated"
-            );
-        }
-    }
-
-    let application_log = read_application_log(&data_root.join("logs"));
-    assert!(!application_log.contains("recorder runtime shutdown failed"));
-    assert!(!application_log.contains("preview stop failed"));
+    (report, runs)
 }
 
 #[test]
