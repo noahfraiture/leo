@@ -395,84 +395,6 @@ const profileSettings = async (save) => {
     return `ok\nprofiles ${save ? "saved" : "reloaded"} through the desktop settings form`;
 };
 
-const recoverExerciseLibrary = async () => {
-    await openAnalysis();
-    const choose = async (name) => {
-        const option = await waitFor(() => Array.from(document.getElementById("exercise-selector")?.options ?? [])
-            .find((option) => option.textContent === name), `saved exercise ${name}`);
-        const select = document.getElementById("exercise-selector");
-        select.value = option.value;
-        select.dispatchEvent(new Event("change", { bubbles: true }));
-        await waitFor(() => document.getElementById("exercise-name")?.value === name, `selected exercise ${name}`);
-    };
-    await choose("Healthy saved configuration");
-    await waitFor(() => document.body.innerText.includes("Configurations needing repair"), "damaged folder warning");
-    await waitFor(() => document.body.innerText.includes("Configuration saved and ready for analysis."), "healthy publication available");
-    await input(document.getElementById("exercise-name"), "Healthy configuration updated");
-    (await waitFor(() => button("4. Confirm"), "healthy confirmation step")).click();
-    (await waitFor(() => enabled("exercise-publish"), "healthy publication remains writable")).click();
-    await waitFor(() => document.body.innerText.includes("Configuration saved and ready for analysis."), "healthy update saved");
-    await choose("Publication needs repair");
-    await waitFor(() => document.body.innerText.includes("Saved publications could not load"), "damaged publication warning");
-    await input(document.getElementById("exercise-name"), "Publication draft remains editable");
-    await waitFor(() => document.body.innerText.includes("Unsaved changes. Save configuration before analysis."), "damaged publication draft edit reached application state");
-    if (!document.body.innerText.includes("Saved publications could not load")) {
-        throw new Error("Editing hid the publication storage warning");
-    }
-    return "ok\nHealthy exercises remained editable and publishable alongside damaged drafts and publications";
-};
-
-const queuedQuestionEvents = async () => {
-    await openAnalysis();
-    await waitFor(() => document.getElementById("exercise-name")?.value === "Queued question exercise", "saved question exercise");
-    (await waitFor(() => button("3. Clarify"), "clarification step")).click();
-    const rows = await waitFor(() => {
-        const rows = document.querySelectorAll('section[aria-label="Operator clarification answers"] label');
-        return rows.length === 2 ? rows : null;
-    }, "two saved questions");
-    const removed = rows[0];
-    const remove = Array.from(removed.querySelectorAll("button")).find((candidate) => candidate.textContent.trim() === "Remove question");
-    const oldAnswer = removed.querySelector("textarea");
-    remove.click();
-    remove.click();
-    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(oldAnswer), "value").set;
-    setter.call(oldAnswer, "Late input for a removed question");
-    oldAnswer.dispatchEvent(new Event("input", { bubbles: true }));
-    const remaining = await waitFor(() => {
-        const rows = document.querySelectorAll('section[aria-label="Operator clarification answers"] label');
-        return rows.length === 1 && rows[0].textContent.includes("Second question") ? rows[0] : null;
-    }, "second question retained after queued events");
-    if (remaining.querySelector("textarea").value !== "Second answer") throw new Error("Queued input changed the wrong question");
-    await input(remaining.querySelector("textarea"), "Updated second answer");
-    (await waitFor(() => enabled("exercise-save-draft"), "question changes ready to save")).click();
-    await waitFor(() => document.body.innerText.includes("Draft saved. Save configuration when the checklist and references are ready."), "question changes saved");
-    return "ok\nQueued removal and input preserved the remaining question and its saved answer";
-};
-
-const preparationNavigation = async () => {
-    await openAnalysis();
-    (await waitFor(() => enabled("exercise-create"), "new configuration available")).click();
-    await waitFor(() => document.getElementById("exercise-name")?.value === "New exercise", "new configuration");
-    (await waitFor(() => button("2. References"), "reference step")).click();
-    await waitFor(() => document.querySelector('section[aria-label="Reference library"]'), "reference library");
-    const back = button("Back");
-    back.click();
-    back.click();
-    await waitFor(() => document.getElementById("exercise-context") && Array.from(document.querySelectorAll("button"))
-        .some((candidate) => candidate.textContent.trim() === "Back" && candidate.disabled), "first step after queued Back events");
-    const next = button("Continue");
-    for (let count = 0; count < 5; count++) next.click();
-    await waitFor(() => document.querySelector('nav[aria-label="Exercise preparation steps"] button.tab-active')?.textContent.trim() === "4. Confirm" && Array.from(document.querySelectorAll("button"))
-        .some((candidate) => candidate.textContent.trim() === "Continue" && candidate.disabled), "last step after queued Continue events");
-    const returnToStart = button("Back");
-    for (let count = 0; count < 5; count++) returnToStart.click();
-    const name = await waitFor(() => document.getElementById("exercise-name"), "editable first step after returning");
-    await input(name, "Navigation remains editable");
-    (await waitFor(() => enabled("exercise-save-draft"), "navigation draft ready to save")).click();
-    await waitFor(() => document.body.innerText.includes("Draft saved. Save configuration when the checklist and references are ready."), "navigation draft saved");
-    return "ok\nQueued Back and Continue events remained within the preparation steps";
-};
-
 const typeAcrossDelayedRender = async (field, text = "abc") => {
     await input(field, "");
     const value = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value");
@@ -615,12 +537,6 @@ await (async () => {
         dioxus.send(await queuedCameraEvents());
     } else if (scenario === "model-set-events") {
         dioxus.send(await queuedModelSetEvents());
-    } else if (scenario === "checklist-paste-events") {
-        dioxus.send(await queuedChecklistPaste());
-    } else if (scenario === "checklist-delete-events") {
-        dioxus.send(await queuedChecklistDelete());
-    } else if (scenario === "checklist-publish-events") {
-        dioxus.send(await queuedChecklistPublication());
     } else if (scenario === "analysis-recovery") {
         dioxus.send(await recoverAnalysis());
     } else if (scenario === "record-without-preview") {
@@ -636,14 +552,8 @@ await (async () => {
         dioxus.send("ok\nExisting recording analyzed");
     } else if (scenario === "exercise-recovery") {
         dioxus.send(await recoverExerciseLibrary());
-    } else if (scenario === "question-events") {
-        dioxus.send(await queuedQuestionEvents());
-    } else if (scenario === "preparation-navigation") {
-        dioxus.send(await preparationNavigation());
-    } else if (scenario === "rapid-exercise-input") {
-        dioxus.send(await rapidExerciseInput());
-    } else if (scenario === "checklist-replacement") {
-        dioxus.send(await checklistReplacement());
+    } else if (scenario === "exercise-preparation") {
+        dioxus.send(await prepareAndReviewExercise());
     } else {
         throw new Error(`Unknown desktop E2E scenario: ${scenario}`);
     }

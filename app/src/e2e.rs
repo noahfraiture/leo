@@ -28,13 +28,7 @@ const SAVE_PROFILES_SCENARIO: &str = "save-profiles";
 const RELOAD_PROFILES_SCENARIO: &str = "reload-profiles";
 const ANALYZE_EXISTING_SCENARIO: &str = "analyze-existing";
 const EXERCISE_RECOVERY_SCENARIO: &str = "exercise-recovery";
-const QUESTION_EVENTS_SCENARIO: &str = "question-events";
-const PREPARATION_NAVIGATION_SCENARIO: &str = "preparation-navigation";
-const RAPID_EXERCISE_INPUT_SCENARIO: &str = "rapid-exercise-input";
-const CHECKLIST_REPLACEMENT_SCENARIO: &str = "checklist-replacement";
-const CHECKLIST_PASTE_EVENTS_SCENARIO: &str = "checklist-paste-events";
-const CHECKLIST_DELETE_EVENTS_SCENARIO: &str = "checklist-delete-events";
-const CHECKLIST_PUBLISH_EVENTS_SCENARIO: &str = "checklist-publish-events";
+const EXERCISE_PREPARATION_SCENARIO: &str = "exercise-preparation";
 const DRIVER_SCRIPT: &str = include_str!("e2e/driver.js");
 
 /// Drives the mounted production UI when the E2E result paths are configured.
@@ -100,7 +94,7 @@ pub fn DesktopE2eDriver() -> Element {
                 serde_json::to_string(include_str!("components/camera/reader.js"))
                     .expect("preview program serializes");
             let script = format!(
-                "const previewReaderProgram = {preview_program};\n{}\n{}\n{}\n{}",
+                "const previewReaderProgram = {preview_program};\n{}\n{}\n{}\n{}\n{}",
                 include_str!("e2e/preview_lifecycle.js"),
                 include_str!("media/pixel_probe.js"),
                 include_str!("e2e/editing.js"),
@@ -138,14 +132,14 @@ pub fn DesktopE2eDriver() -> Element {
             if let Some(path) = environment_path("LEO_DESKTOP_E2E_PIXEL_RESULT") {
                 let mut inspection =
                     document::eval("dioxus.send(globalThis.leoPlaybackDiagnostics ?? null)");
-                if let Ok(value) = inspection.recv::<serde_json::Value>().await {
-                    if !value.is_null() {
-                        fs::write(
-                            path,
-                            serde_json::to_vec_pretty(&value).expect("pixel report serializes"),
-                        )
-                        .expect("write requested pixel diagnostic");
-                    }
+                if let Ok(value) = inspection.recv::<serde_json::Value>().await
+                    && !value.is_null()
+                {
+                    fs::write(
+                        path,
+                        serde_json::to_vec_pretty(&value).expect("pixel report serializes"),
+                    )
+                    .expect("write requested pixel diagnostic");
                 }
             }
             if let Err(error) = fs::write(&result_path, result) {
@@ -171,13 +165,7 @@ fn selected_driver_scenario(configured: Option<&str>) -> Option<&'static str> {
         RELOAD_PROFILES_SCENARIO => Some(RELOAD_PROFILES_SCENARIO),
         ANALYZE_EXISTING_SCENARIO => Some(ANALYZE_EXISTING_SCENARIO),
         EXERCISE_RECOVERY_SCENARIO => Some(EXERCISE_RECOVERY_SCENARIO),
-        QUESTION_EVENTS_SCENARIO => Some(QUESTION_EVENTS_SCENARIO),
-        PREPARATION_NAVIGATION_SCENARIO => Some(PREPARATION_NAVIGATION_SCENARIO),
-        RAPID_EXERCISE_INPUT_SCENARIO => Some(RAPID_EXERCISE_INPUT_SCENARIO),
-        CHECKLIST_REPLACEMENT_SCENARIO => Some(CHECKLIST_REPLACEMENT_SCENARIO),
-        CHECKLIST_PASTE_EVENTS_SCENARIO => Some(CHECKLIST_PASTE_EVENTS_SCENARIO),
-        CHECKLIST_DELETE_EVENTS_SCENARIO => Some(CHECKLIST_DELETE_EVENTS_SCENARIO),
-        CHECKLIST_PUBLISH_EVENTS_SCENARIO => Some(CHECKLIST_PUBLISH_EVENTS_SCENARIO),
+        EXERCISE_PREPARATION_SCENARIO => Some(EXERCISE_PREPARATION_SCENARIO),
         _ => None,
     }
 }

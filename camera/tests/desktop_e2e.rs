@@ -26,9 +26,6 @@ mod rehearsal;
 #[path = "desktop_e2e/library.rs"]
 mod library;
 
-#[path = "desktop_e2e/questions.rs"]
-mod questions;
-
 #[path = "desktop_e2e/editing.rs"]
 mod editing;
 

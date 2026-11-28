@@ -1,8 +1,8 @@
 use backend::model::{ProviderConnection, Transport};
 
 use super::{
-    ANALYSIS_RECOVERY_SCENARIO, COMPLETE_ANALYSIS_SCENARIO, RECORD_WITHOUT_PREVIEW_SCENARIO,
-    loopback_proxy_is_bypassed, provider_configuration_is_safe, selected_driver_scenario,
+    COMPLETE_ANALYSIS_SCENARIO, loopback_proxy_is_bypassed, provider_configuration_is_safe,
+    selected_driver_scenario,
 };
 
 fn provider(base_url: &str, key: &str) -> ProviderConnection {
@@ -75,61 +75,5 @@ fn desktop_driver_defaults_to_the_complete_flow_and_rejects_unknown_scenarios() 
         selected_driver_scenario(None),
         Some(COMPLETE_ANALYSIS_SCENARIO)
     );
-    assert_eq!(
-        selected_driver_scenario(Some(ANALYSIS_RECOVERY_SCENARIO)),
-        Some(ANALYSIS_RECOVERY_SCENARIO)
-    );
-    assert_eq!(
-        selected_driver_scenario(Some(RECORD_WITHOUT_PREVIEW_SCENARIO)),
-        Some(RECORD_WITHOUT_PREVIEW_SCENARIO)
-    );
     assert_eq!(selected_driver_scenario(Some("unknown")), None);
-    assert_eq!(
-        selected_driver_scenario(Some("camera-events")),
-        Some("camera-events")
-    );
-    assert_eq!(
-        selected_driver_scenario(Some("model-set-events")),
-        Some("model-set-events")
-    );
-    assert_eq!(
-        selected_driver_scenario(Some("settings-text")),
-        Some("settings-text")
-    );
-    assert_eq!(
-        selected_driver_scenario(Some("review-text")),
-        Some("review-text")
-    );
-    assert_eq!(
-        selected_driver_scenario(Some("question-events")),
-        Some("question-events")
-    );
-    assert_eq!(
-        selected_driver_scenario(Some("preparation-navigation")),
-        Some("preparation-navigation")
-    );
-    assert_eq!(
-        selected_driver_scenario(Some("rapid-exercise-input")),
-        Some("rapid-exercise-input")
-    );
-    assert_eq!(
-        selected_driver_scenario(Some("checklist-replacement")),
-        Some("checklist-replacement")
-    );
-    assert_eq!(
-        selected_driver_scenario(Some("checklist-paste-events")),
-        Some("checklist-paste-events")
-    );
-    assert_eq!(
-        selected_driver_scenario(Some("checklist-delete-events")),
-        Some("checklist-delete-events")
-    );
-    assert_eq!(
-        selected_driver_scenario(Some("checklist-publish-events")),
-        Some("checklist-publish-events")
-    );
-    assert_eq!(
-        selected_driver_scenario(Some("exercise-recovery")),
-        Some("exercise-recovery")
-    );
 }

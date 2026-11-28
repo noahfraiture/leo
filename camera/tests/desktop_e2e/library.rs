@@ -13,6 +13,7 @@ fn desktop_exercise_library_keeps_healthy_configurations_available() {
     let mut healthy = store.create_draft("Healthy saved configuration").unwrap();
     healthy.checklist.criteria.push(Criterion {
         id: "00000000-0000-0000-0000-000000000001".parse().unwrap(),
+        title: String::new(),
         text: "Place the item in the case".into(),
     });
     let healthy = store.save_draft(&healthy).unwrap();

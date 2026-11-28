@@ -1,154 +1,111 @@
-// Native exercise editing checks share the driver helpers and disposable fixture.
-const queuedChecklistPublication = async () => {
+// Exercise scenarios share the native driver helpers and disposable filesystem.
+const prepareAndReviewExercise = async () => {
     await openAnalysis();
-    await waitFor(() => document.getElementById("exercise-name")?.value === "Prepared text exercise", "prepared exercise");
-    (await waitFor(() => button("4. Confirm"), "confirmation step")).click();
-    const oldPublish = await waitFor(() => enabled("exercise-publish"), "unpublished clean draft can be confirmed");
-    button("3. Clarify").click();
-    await input(await waitFor(() => document.querySelector('textarea[aria-label="Step 1"]'), "editable final checklist"), "Changed after leaving confirmation.");
-    if (!oldPublish.disabled) throw new Error("Publication fixture did not leave confirmation");
-    oldPublish.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await sleep(200);
-    if (document.body.innerText.includes("Configuration saved and ready for analysis.")
-        || !document.body.innerText.includes("Unsaved changes. Save configuration before analysis.")) {
-        throw new Error("A late Confirm published edits outside the confirmation step");
-    }
-    button("4. Confirm").click();
-    (await waitFor(() => enabled("exercise-publish"), "explicit confirmation of new wording")).click();
-    await waitFor(() => document.body.innerText.includes("Configuration saved and ready for analysis."), "new wording explicitly published");
-    return "ok\nPublication requires the current confirmation step";
-};
-
-const rapidExerciseInput = async () => {
-    await openAnalysis();
-    await waitFor(() => document.getElementById("exercise-name")?.value === "Prepared text exercise", "prepared exercise");
-    const failures = [];
-    const check = async (field, label) => {
-        const actual = await typeAcrossDelayedRender(field);
-        if (actual !== "abc") failures.push(`${label}: ${actual}`);
+    (await waitFor(() => enabled("analysis-configure-tab"), "Exercise editor tab")).click();
+    await waitFor(() => document.getElementById("exercise-name")?.value === "Prepare a sample", "seeded exercise");
+    await input(document.querySelector('article[data-reference-id] input'), "The yellow sample box.");
+    button("Add checkpoint").click();
+    await waitFor(() => document.getElementById("checkpoint-rule")?.value === "", "new checkpoint");
+    await input(document.getElementById("checkpoint-name"), "Close case");
+    await input(document.getElementById("checkpoint-rule"), "Close the case.");
+    const selectCheckpoint = async (name, rule) => {
+        const row = await waitFor(() => Array.from(document.querySelectorAll("[data-checkpoint]"))
+            .find(el => el.querySelector("b")?.textContent === name), "checkpoint "+name);
+        row.click();
+        await waitFor(() => document.getElementById("checkpoint-name")?.value === name
+            && document.getElementById("checkpoint-rule")?.value === rule, "restored fields for "+name);
     };
-    for (const id of ["exercise-name", "exercise-context"]) {
-        await check(await waitFor(() => document.getElementById(id), id), id);
+    const video = await waitFor(() => {
+        const candidate = document.querySelector('video[aria-label="Instructor demonstration"]');
+        return candidate?.readyState >= 1 ? candidate : null;
+    }, "demonstration metadata");
+    const references = () => document.querySelector('section[aria-label="Sequence clips"]');
+    enabled("checkpoint-select-clip").click();
+    await waitFor(() => document.activeElement?.id === "exercise-demonstration-panel", "checkpoint action reaching the clip selector");
+    button("Set start here").click();
+    await waitFor(() => document.body.innerText.includes("0:00.000 – …"), "pending mark on second checkpoint");
+    await selectCheckpoint("Place the sample", "Place the sample in the marked case.");
+    await waitFor(() => document.body.innerText.includes("… – …"), "fresh clip marks on first checkpoint");
+    await selectCheckpoint("Close case", "Close the case.");
+    for (const [time, mark] of [[0.5, "Set start here"], [1.5, "Set end here"]]) {
+        video.currentTime = time;
+        await waitFor(() => !video.seeking && Math.abs(video.currentTime - time) < 0.06, "demonstration seek");
+        button(mark).click();
+        await waitFor(() => document.body.innerText.includes(time === 0.5 ? "0:00.500" : "0:01.500"), "displayed clip boundary");
     }
-    await check(document.querySelector('textarea[aria-label="Original step 1"]'), "original source");
-    (await waitFor(() => button("3. Clarify"), "clarification step")).click();
-    await check(await waitFor(() => document.querySelector('section[aria-label="Operator clarification answers"] textarea'), "clarification answer"), "clarification answer");
-    (await waitFor(() => button("2. References"), "reference step")).click();
-    const references = await waitFor(() => {
-        const fields = document.querySelectorAll('article[data-reference-id] input:not([type="checkbox"])');
-        return fields.length === 3 ? fields : null;
-    }, "three reference label fields");
-    for (const [index, field] of Array.from(references).entries()) await check(field, `reference label ${index + 1}`);
-    (await waitFor(() => button("3. Clarify"), "checklist paste step")).click();
-    const pasted = await waitFor(() => document.getElementById("exercise-pasted-checklist"), "checklist paste field");
-    await check(pasted, "pasted checklist");
-    if (failures.length) throw new Error(`Older renders replaced newer typing: ${failures.join("; ")}`);
-    (await waitFor(() => enabled("exercise-add-pasted"), "typed pasted step ready to add")).click();
-    const setPasted = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(pasted), "value").set;
-    setPasted.call(pasted, "Late input for a consumed paste");
-    pasted.dispatchEvent(new Event("input", { bubbles: true }));
-    await waitFor(() => document.querySelectorAll("div[data-criterion-id]").length === 2, "pasted step added");
-    await waitFor(() => document.getElementById("exercise-pasted-checklist")?.value === "", "paste field cleared after Add", 5000);
-    (await waitFor(() => enabled("exercise-save-draft"), "typed draft ready to save")).click();
-    await waitFor(() => document.body.innerText.includes("Draft saved. Save configuration when the checklist and references are ready."), "typed draft saved");
-    return "ok\nDelayed host rendering preserved every typed character in saved operator text";
+    button("Attach clip").click();
+    const play = await waitFor(() => Array.from(references().querySelectorAll("button"))
+        .find(el => el.textContent.trim() === "Play example"), "attached clip on selected checkpoint");
+    play.click();
+    await waitFor(() => !video.paused, "example playback");
+    await waitFor(() => video.paused && Math.abs(video.currentTime - 1.5) < 0.06, "clip ending at its marked boundary");
+    play.click();
+    await waitFor(() => !video.paused && video.currentTime < 1.4, "example replay");
+    video.pause();
+    video.currentTime = 3;
+    await waitFor(() => !video.seeking && video.paused && Math.abs(video.currentTime - 3) < 0.06,
+        "scrubbing outside a paused preview to mark a new clip");
+    button("Set start here").click();
+    await waitFor(() => document.body.innerText.includes("0:03.000 – …"), "new mark outside the previous clip");
+    (await waitFor(() => enabled("exercise-check-ambiguity"), "ambiguity check")).click();
+    const first = await waitFor(() => Array.from(document.querySelectorAll("[data-checkpoint]")).find(el => el.innerText.includes("Clarification")), "checkpoint with a question");
+    first.click();
+    const answer = await waitFor(() => document.querySelector('section[aria-label="Clarification"] textarea'), "checkpoint clarification");
+    await input(answer, "Yes, pauses are allowed.");
+    (await waitFor(() => enabled("exercise-publish"), "can publish complete exercise")).click();
+    await waitFor(() => document.body.innerText.includes("Exercise ready for analysis."), "published revision");
+    const revision = document.querySelector("footer [role=status] span")?.textContent;
+    if (!/^Published revision \d+$/.test(revision ?? "")) throw new Error("Missing published revision in the footer");
+    button("Remove video").click();
+    await waitFor(() => button("Remove video and clips"), "range removal confirmation");
+    button("Cancel").click();
+    await waitFor(() => !button("Remove video and clips") && video.isConnected, "preserved video");
+    button("Remove video").click();
+    (await waitFor(() => button("Remove video and clips"), "confirmed range removal")).click();
+    await waitFor(() => !video.isConnected, "removed draft video");
+    const chooser = references()?.querySelector('input[type="file"]');
+    if (chooser?.id !== "checkpoint-video-upload" || chooser.disabled) {
+        throw new Error("The selected checkpoint must offer a file chooser for its first clip");
+    }
+    (await waitFor(() => enabled("exercise-save-draft"), "save video-free draft")).click();
+    await waitFor(() => document.body.innerText.includes("Draft saved."), "saved without video");
+    if (document.querySelector("footer [role=status] span")?.textContent !== revision) {
+        throw new Error("Saving a draft changed its published revision label");
+    }
+    enabled("exercise-open-recordings").click();
+    await waitFor(() => document.getElementById("session-refresh"), "recordings after exercise preparation");
+    return "ok\nPublished captioned image, cut clip and instructor answer, then detached the draft video.";
 };
 
-const checklistReplacement = async () => {
+const recoverExerciseLibrary = async () => {
     await openAnalysis();
-    await waitFor(() => document.getElementById("exercise-name")?.value === "Prepared text exercise", "prepared exercise");
-    (await waitFor(() => button("3. Clarify"), "final checklist step")).click();
-    const field = await waitFor(() => document.querySelector('textarea[aria-label="Step 1"]'), "final checklist wording");
-    const typed = await typeAcrossDelayedRender(field);
-    const format = await waitFor(() => enabled("exercise-format"), "checklist review available");
-    const model = document.getElementById("exercise-formatter-model");
-    model.value = "selected-model";
-    model.dispatchEvent(new Event("change", { bubbles: true }));
-    format.click();
-    const suggestion = await waitFor(() => document.querySelector('section[aria-label="Checklist formatting assistance"] textarea'), "returned suggestion");
-    const proposedTyping = await typeAcrossDelayedRender(suggestion);
-    const oldApply = document.getElementById("exercise-apply-proposal");
-    const oldDismiss = button("Dismiss proposal");
-    (await waitFor(() => enabled("exercise-format"), "another explicit review available")).click();
-    const replacement = await waitFor(() => {
-        const field = document.querySelector('section[aria-label="Checklist formatting assistance"] textarea');
-        return field?.value === "Place the item in the case." ? field : null;
-    }, "new proposal replaces the edited suggestion", 5000);
-    oldDismiss.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await sleep(100);
-    if (!document.getElementById("exercise-apply-proposal")) throw new Error("An old Dismiss consumed the replacement proposal");
-    oldApply.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await sleep(100);
-    if (!document.getElementById("exercise-apply-proposal") || document.querySelector('textarea[aria-label="Step 1"]').value !== typed) {
-        throw new Error("An old Apply consumed the replacement proposal");
+    (await waitFor(() => enabled("analysis-configure-tab"), "Exercise editor tab")).click();
+    const choose = async (name) => {
+        const option = await waitFor(() => Array.from(document.getElementById("exercise-selector")?.options ?? [])
+            .find((option) => option.textContent === name), "saved exercise "+name);
+        const select = document.getElementById("exercise-selector");
+        select.value = option.value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+        await waitFor(() => document.getElementById("exercise-name")?.value === name, "selected "+name);
+        document.getElementById("exercise-name").closest("details").open = true;
+    };
+    await choose("Healthy saved configuration");
+    await waitFor(() => document.body.innerText.includes("Configurations needing repair"), "damaged folder warning");
+    await input(document.getElementById("exercise-name"), "Healthy configuration updated");
+    await input(document.getElementById("checkpoint-rule"), "Use the yellow case.");
+    (await waitFor(() => enabled("exercise-publish"), "healthy publication writable")).click();
+    await waitFor(() => document.body.innerText.includes("Exercise ready for analysis."), "healthy publication");
+    await choose("Publication needs repair");
+    await waitFor(() => document.getElementById("checkpoint-rule")?.value === "Place the item in the case", "other exercise's requirement");
+    await input(document.getElementById("checkpoint-rule"), "Use the blue case.");
+    await input(document.getElementById("exercise-name"), "Publication draft remains editable");
+    await waitFor(() => document.body.innerText.includes("Unsaved changes."), "edit to damaged publication's draft");
+    if (!document.body.innerText.includes("Saved publications could not load")) {
+        throw new Error("Editing hid the publication storage warning");
     }
-    await input(replacement, "Applied proposal wording.");
-    (await waitFor(() => enabled("exercise-apply-proposal"), "explicit proposal application")).click();
-    await waitFor(() => !document.getElementById("exercise-apply-proposal"), "proposal applied");
-    await waitFor(() => document.querySelector('textarea[aria-label="Step 1"]')?.value === "Applied proposal wording.", "applied proposal displayed in the final editor", 5000);
-    (await waitFor(() => enabled("exercise-save-draft"), "applied draft ready to save")).click();
-    await waitFor(() => document.body.innerText.includes("Draft saved. Save configuration when the checklist and references are ready."), "applied wording saved");
-    const oldDraftSave = document.getElementById("exercise-save-draft");
-    (await waitFor(() => button("4. Confirm"), "confirm applied wording")).click();
-    const oldPublish = await waitFor(() => enabled("exercise-publish"), "clean draft can be confirmed");
-    oldPublish.click();
-    await waitFor(() => document.body.innerText.includes("Configuration saved and ready for analysis."), "applied wording published");
-    oldDraftSave.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await sleep(250);
-    if (!document.body.innerText.includes("Configuration saved and ready for analysis.")) {
-        throw new Error("A late unchanged draft save invalidated the confirmed configuration");
-    }
-    oldPublish.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await sleep(250);
-    await waitFor(() => document.body.innerText.includes("Configuration saved and ready for analysis."), "confirmed configuration stays current");
-    if (typed !== "abc") throw new Error(`An older render replaced final-checklist typing: ${typed}`);
-    if (proposedTyping !== "abc") throw new Error(`An older render replaced proposal typing: ${proposedTyping}`);
-    return "ok\nChecklist and proposal typing survived delayed rendering, Apply replaced the final wording, and late unchanged saves preserved its publication";
-};
-
-const queuedChecklistPaste = async () => {
-    await openAnalysis();
-    await waitFor(() => document.getElementById("exercise-name")?.value === "Prepared text exercise", "prepared exercise");
-    (await waitFor(() => button("3. Clarify"), "final checklist step")).click();
-    await input(await waitFor(() => document.getElementById("exercise-pasted-checklist"), "paste field"), "First added step");
-    const oldAdd = await waitFor(() => enabled("exercise-add-pasted"), "first pasted step ready");
-    oldAdd.click();
-    await waitFor(() => document.querySelectorAll("div[data-criterion-id]").length === 2, "first pasted step consumed");
-    await input(document.getElementById("exercise-pasted-checklist"), "Second added step");
-    await waitFor(() => enabled("exercise-add-pasted"), "replacement paste ready");
-    oldAdd.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await sleep(150);
-    if (document.querySelectorAll("div[data-criterion-id]").length !== 2
-        || document.getElementById("exercise-pasted-checklist")?.value !== "Second added step") {
-        throw new Error("An old Add consumed the replacement paste buffer");
-    }
-    document.getElementById("exercise-add-pasted").click();
-    await waitFor(() => document.querySelectorAll("div[data-criterion-id]").length === 3, "replacement explicitly added");
-    (await waitFor(() => enabled("exercise-save-draft"), "paste result ready to save")).click();
-    await waitFor(() => document.body.innerText.includes("Draft saved. Save configuration when the checklist and references are ready."), "paste result saved");
-    return "ok\nA consumed paste control cannot consume its replacement buffer";
-};
-
-const queuedChecklistDelete = async () => {
-    await openAnalysis();
-    await waitFor(() => document.getElementById("exercise-name")?.value === "Prepared text exercise", "prepared exercise");
-    (await waitFor(() => button("3. Clarify"), "final checklist step")).click();
-    (await waitFor(() => document.querySelector('button[aria-label="Delete step 1"]'), "first delete")).click();
-    const oldConfirm = await waitFor(() => button("Delete step and links"), "first confirmation");
-    const oldCancel = button("Cancel");
-    document.querySelector('button[aria-label="Delete step 2"]').click();
-    await waitFor(() => document.querySelector('[role="alert"]')?.innerText.includes("0 reference images"), "second confirmation");
-    oldCancel.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await sleep(100);
-    if (!button("Delete step and links")) throw new Error("An old Cancel dismissed a different step confirmation");
-    oldConfirm.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await sleep(100);
-    if (document.querySelectorAll("div[data-criterion-id]").length !== 2 || !button("Delete step and links")) {
-        throw new Error("An old confirmation deleted a different checklist step");
-    }
-    button("Delete step and links").click();
-    await waitFor(() => document.querySelectorAll("div[data-criterion-id]").length === 1, "second step explicitly deleted");
-    (await waitFor(() => enabled("exercise-save-draft"), "delete result ready to save")).click();
-    await waitFor(() => document.body.innerText.includes("Draft saved. Save configuration when the checklist and references are ready."), "delete result saved");
-    return "ok\nDelete and Cancel stay attached to the intended checklist step";
+    await choose("Healthy configuration updated");
+    await waitFor(() => document.getElementById("checkpoint-rule")?.value === "Use the yellow case.", "published exercise's own requirement");
+    await choose("Publication draft remains editable");
+    await waitFor(() => document.getElementById("checkpoint-rule")?.value === "Use the blue case.", "other exercise's unsaved edit");
+    return "ok\nHealthy exercise updated independently of damaged publications.";
 };
