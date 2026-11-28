@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leo | From camera to assessment</title>
+<style>
+:root{color-scheme:light;--paper:#f8f7f1;--ink:#192e29;--muted:#475e53;--line:#cbd2c6;--deep:#153f35;--mint:#b9f4c9;--cream:#ffe0a0;--lav:#ded7ff}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.52 "Inter",system-ui,sans-serif}header,main,footer{width:min(1192px,calc(100% - 64px));margin:auto}header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:20px 0;gap:18px}a{color:inherit;text-underline-offset:4px}nav{display:flex;gap:24px;flex-wrap:wrap}nav a{font-size:.86rem;color:var(--muted)}.brand{font-weight:760;letter-spacing:-.04em;font-size:1.45rem}.brand small{padding-left:13px;margin-left:9px;border-left:1px solid var(--line);font-size:.8rem;letter-spacing:0;font-weight:500;color:var(--muted)}h1,h2,h3,p{margin:0}h1,h2{font-family:"Iowan Old Style","Baskerville",Georgia,serif;font-weight:500;line-height:1.06;letter-spacing:-.045em}h1{font-size:clamp(2.8rem,6vw,5.45rem);max-width:1000px}.intro{padding:46px 0 27px}.intro p{max-width:68ch;color:var(--muted);margin-top:15px}.map{background:var(--deep);color:#fff;border-radius:18px;padding:26px 30px 30px}.map-title{font:600 .76rem/1.3 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.12em;color:#c3dccb}.graph{display:grid;grid-template-columns:1fr 34px 1.28fr 40px 1fr 34px 1fr;align-items:center;margin-top:19px}.input-pair{display:grid;gap:14px}.node{min-height:98px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;padding:14px 17px;background:#245244;color:#fff;border:1px solid #668777;border-radius:10px;text-decoration:none}.node:hover,.node:focus-visible{outline:2px solid var(--mint);outline-offset:3px}.node b{font-size:1.04rem;line-height:1.2}.node small{color:#d6e6d8;margin-top:5px}.input-pair .node{min-height:78px}.node.model{background:var(--mint);color:var(--deep);border-color:var(--mint)}.node.model small{color:#28543e}.rail{height:1px;background:#9ab9a4;position:relative}.rail:after,.join:after{content:"";position:absolute;right:0;top:-3px;width:6px;height:6px;border-top:1px solid #9ab9a4;border-right:1px solid #9ab9a4;transform:rotate(45deg)}.join,.split{height:94px;position:relative;background:linear-gradient(#9ab9a4,#9ab9a4) center/1px 100% no-repeat,linear-gradient(#9ab9a4,#9ab9a4) left center/50% 1px no-repeat}.split:before,.join:before{content:"";position:absolute;inset:0 0 0 50%;border-block:1px solid #9ab9a4}.join{transform:rotateY(180deg)}.join:after{transform:rotate(225deg);left:0;right:auto;top:calc(50% - 3px)}.node.check{border-left:4px solid var(--cream)}.node.capture{border-left:4px solid #92d7e4}.node.review{border-left:4px solid var(--lav)}
+.section-head{display:flex;align-items:end;justify-content:space-between;gap:16px;margin:40px 0 16px}.section-head h2,.alt h2{font-size:clamp(2rem,4vw,3rem)}button{font:inherit;cursor:pointer;color:var(--deep);border:1px solid #9eafa3;background:transparent;border-radius:7px;padding:8px 13px}button:hover{background:#e5ecdf}.steps{border-top:1px solid var(--line)}details{border-bottom:1px solid var(--line);scroll-margin:14px}summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:160px 1fr 24px;gap:18px;align-items:center;padding:20px 8px}summary::-webkit-details-marker{display:none}summary:hover{background:#edf0e7}summary strong{font-size:1.09rem;letter-spacing:-.02em}.route{font:600 .75rem/1.4 ui-monospace,monospace;color:var(--muted)}summary:after{content:"+";font:1.45rem/1 ui-monospace,monospace;text-align:center}details[open] summary:after{content:"−"}details[open]{background:#f1f3ea}.detail{padding:0 28px 20px 186px;max-width:980px}.detail p+p{margin-top:9px}.detail b{font-weight:650}code{font:.86em ui-monospace,monospace;overflow-wrap:anywhere}.branch{background:#ece9f4;color:#443955;padding:1px 7px;border-radius:4px;font-size:.74rem;margin-left:7px}.alt{margin:44px 0}.alt dl{display:grid;grid-template-columns:minmax(140px,1fr) 3fr;margin:19px 0 0}.alt dt,.alt dd{border-top:1px solid var(--line);padding:12px 0;margin:0}.alt dt{font-weight:640;padding-right:15px}.alt dd{color:var(--muted)}footer{margin-top:32px;border-top:1px solid var(--line);padding:19px 0 35px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:.83rem}:focus-visible{outline:3px solid #168866;outline-offset:3px}
+@media(max-width:780px){header,main,footer{width:calc(100% - 32px)}.intro{padding-top:32px}.map{padding:20px}.graph{grid-template-columns:1fr;justify-items:stretch}.node,.input-pair .node{min-height:68px}.input-pair{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.split,.join,.rail{height:18px;background:linear-gradient(#9ab9a4,#9ab9a4) center/1px 100% no-repeat;transform:none}.split,.join{height:24px;background:linear-gradient(#9ab9a4,#9ab9a4) center top/1px 50% no-repeat}.split:before,.join:before{inset:50% 25% 0;border:1px solid #9ab9a4;border-bottom:none}.join{transform:rotate(180deg)}.rail:after,.join:after{display:none}summary{grid-template-columns:110px 1fr 22px;gap:10px}.detail{padding-left:128px}nav{gap:12px}.brand small{display:none}}
+@media(max-width:500px){header{padding:12px 0}.map{padding:17px}.node{padding:10px}.input-pair .node{min-height:88px}.node b{font-size:.93rem}.section-head{margin-top:28px}.section-head button{font-size:.83rem}summary{grid-template-columns:1fr 20px;gap:3px;padding:12px 5px}.route{grid-column:1}summary strong{grid-column:1}summary:after{grid-column:2;grid-row:1/3}.detail{padding:2px 6px 16px}.alt dl{display:block}.alt dt{padding-bottom:2px}.alt dd{border-top:0;padding-top:0}}
+@media print{header nav,button{display:none}.map{print-color-adjust:exact}.section-head{margin-top:18px}details{break-inside:avoid}details::details-content{display:contents}.detail{padding-left:0}footer{display:none}}
+</style>
+</head><body>
+<header><div class="brand">Leo <small>Operator guide</small></div><nav aria-label="Page sections"><a href="#overview">Overview</a><a href="#workflow">Walkthrough</a><a href="#recovery">Recovery</a></nav></header>
+<main>
+<section class="intro" id="overview"><h1>From camera to assessment</h1><p>Prepare the exercise and record the session in either order. Once both are ready, choose Start analysis to evaluate the footage against the saved checklist. The operator makes the final assessment.</p></section>
+<section class="map" aria-label="Application flow diagram"><div class="map-title">Workflow map</div><div class="graph">
+<a class="node" href="#setup"><b>Settings</b><small>Configure and restart</small></a><span class="split" aria-hidden="true"></span>
+<div class="input-pair"><a class="node capture" href="#capture"><b>Monitor</b><small>Completed recording</small></a><a class="node check" href="#exercise"><b>Exercise setup</b><small>Confirmed checklist</small></a></div><span class="join" aria-hidden="true"></span>
+<a class="node model" href="#evaluate"><b>Evaluate recording</b><small>Scan and consolidate</small></a><span class="rail" aria-hidden="true"></span>
+<a class="node review" href="#review"><b>Operator review</b><small>Student assessment</small></a></div></section>
+<div class="section-head" id="workflow"><h2>Walkthrough</h2><button id="expand" type="button" hidden>Expand all</button></div><div class="steps">
+<details id="setup" open><summary><span class="route">Settings</span><strong>Connect cameras and an analysis model</strong></summary><div class="detail">
+<p>On first launch, add each camera's name and RTSP address, choose its initial participation, and set the storage location. Save and restart Leo to apply the configuration.</p>
+<p>For AI assistance or evaluation, configure a provider connection and a named model with an image limit and memory allowance. You can start recording with camera settings alone. With zero cameras you can still prepare exercises and evaluate completed recordings.</p></div></details>
+<details id="capture"><summary><span class="route">Monitor</span><strong>Preview and record the session</strong></summary><div class="detail">
+<p>Check the live previews, then choose <b>Start session</b>. Leo starts a separate recorder for every configured camera. The session becomes active when all cameras deliver video. Recorder status shows capture health independently of the preview.</p>
+<p>Use <b>Include in analysis</b> or <b>Exclude from analysis</b> before or during the session. Every camera continues recording video. Leo saves the times when participation changes so analysis can sample the right spans later.</p>
+<p><b>Stop session</b> closes the event log, stops the recorders, checks the MKV segments, and marks the recording complete. It then appears in Analyze. Starting analysis is an explicit operator action.</p></div></details>
+<details id="exercise"><summary><span class="route">Analyze / Setup</span><strong>Prepare and confirm the exercise</strong></summary><div class="detail">
+<p>In <b>1. Exercise setup</b>, create or open an exercise. Name it, describe the context, specify whether step order matters, and enter the original checklist. Optionally import JPEG or PNG references, label them, and link each to the relevant steps.</p>
+<p>You can edit the checklist yourself or ask a model for wording assistance. Review its proposal, answer clarification questions, and decide which changes to apply. This preparation uses the exercise material independently of student footage.</p>
+<p>Save the draft while working. Confirm the final checklist to publish an immutable revision. The same revision can be used for several recordings.</p></div></details>
+<details id="evaluate"><summary><span class="route">Analyze / Evaluate</span><strong>Bring the recording and checklist together</strong></summary><div class="detail">
+<p>In <b>2. Evaluate recording</b>, select a completed recording, a confirmed exercise, and one analysis model. Recording must be idle. Configure the two optional additions here: sending linked reference images and <a href="#closer">automatically rechecking uncertain items</a>. Both default to off.</p>
+<p><b>Start analysis</b> creates a new run with its own frozen exercise, source identities, model, and evidence settings. Reference labels and exercise context accompany the analysis. Reference images, when enabled, count toward the request's image limit.</p></div></details>
+<details id="scan"><summary><span class="route">Analysis engine</span><strong>Sample the footage and scan the whole checklist</strong></summary><div class="detail">
+<p>For the initial scan Leo takes one frame per second from each participating camera, starting as soon as its included period begins. It aligns frames by session time, skips gaps in recorded footage, and groups them into overlapping windows within the model's limits.</p>
+<p>One model reviews each chronological window once against the entire checklist. It returns observations linked to specific steps and camera frames. Leo saves accepted responses and checkpoints progress as it goes.</p></div></details>
+<details id="findings"><summary><span class="route">Analysis engine</span><strong>Consolidate observations into findings</strong></summary><div class="detail">
+<p>After the scan, one text request combines the cited observations into a finding for each checklist item: <b>Met</b>, <b>Not met</b>, or <b>Cannot verify</b>. Leo validates that citations belong to the item and point to observed frames.</p>
+<p>Missing footage, an unclear rule, or an action outside the camera's view can leave a result uncertain. Absence of a cited observation alone does not establish that the student skipped the step.</p></div></details>
+<details id="closer"><summary><span class="route">Analyze / Evidence</span><strong>Take one closer look <span class="branch">Optional</span></strong></summary><div class="detail">
+<p>For an item that needs more evidence, use <b>Take one independent closer look</b>. Leo gathers additional frames around the original citations and any candidate timestamp you select. If the first finding has no citations, select a timestamp to locate the episode. The same model sees the evidence and exercise policy without seeing its first verdict.</p>
+<p>The episode includes up to two seconds of context on either side and fits within one minute and the image budget. A manual request and an automatic recheck share one allowance per item. Automatic mode can act on eligible <b>Cannot verify</b> findings. An unresolved policy question needs operator clarification.</p>
+<p>Leo keeps both findings. Conflicting decisive judgments leave the item at <b>Cannot verify</b> for human review.</p></div></details>
+<details id="review"><summary><span class="route">Analyze / Results</span><strong>Inspect evidence and assess the student</strong></summary><div class="detail">
+<p>Open a checklist item, inspect the cited frames, and play the original footage around them. Accept the evidence or save a reasoned correction. Corrections add to the history and preserve the original model finding.</p>
+<p>Mark each current finding reviewed. When all items are reviewed, the operator records the overall assessment: <b>Pass</b>, <b>Needs practice</b>, or <b>Needs more evidence</b>.</p>
+<p>Changing a result makes the affected review mark and previous overall assessment stale. A new run has its own history. To evaluate revised exercise wording, confirm a new revision and start a new run.</p></div></details></div>
+<section class="alt" id="recovery"><h2>When the flow is interrupted</h2><dl>
+<dt>Preview unavailable</dt><dd>Check recorder status. Preview and capture use independent connections, so a healthy recorder can continue.</dd>
+<dt>Camera disconnects</dt><dd>After recording has started, Leo retries that camera while the others continue. Analysis preserves the gap in its evidence timeline.</dd>
+<dt>Incomplete recording</dt><dd>A missing end event or completion marker keeps the session out of the evaluation list. Analyze exposes its folder under recordings needing repair. A recorder fault requires recovery before another capture.</dd>
+<dt>Model request fails</dt><dd>The run pauses. Use Resume to continue with its frozen inputs and saved responses. A request interrupted before its reply was saved may be sent again.</dd>
+</dl></section></main>
+<footer><span>Leo desktop workflow</span><div><a href="analysis-workflow.md">Analysis workflow</a> · <a href="architecture.md">Architecture</a></div></footer>
+<script>
+const steps = Array.from(document.querySelectorAll('.steps details'));
+const expand = document.getElementById('expand');
+function updateLabel() {
+  expand.textContent = steps.every(step => step.open) ? 'Collapse all' : 'Expand all';
+}
+function openLinkedStep() {
+  const target = document.getElementById(location.hash.slice(1));
+  if (target instanceof HTMLDetailsElement) target.open = true;
+}
+expand.hidden = false;
+expand.addEventListener('click', () => {
+  const open = !steps.every(step => step.open);
+  steps.forEach(step => { step.open = open; });
+  updateLabel();
+});
+steps.forEach(step => step.addEventListener('toggle', updateLabel));
+document.querySelectorAll('a[href^="#"]').forEach(link => {
+  link.addEventListener('click', () => { const step = document.getElementById(link.hash.slice(1)); if (step instanceof HTMLDetailsElement) step.open = true; });
+});
+window.addEventListener('hashchange', openLinkedStep);
+openLinkedStep();
+</script></body></html>
