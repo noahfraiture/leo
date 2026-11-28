@@ -58,10 +58,9 @@ fn render_root(props: RenderRootProps) -> Element {
             .take()
             .expect("render root should take operator state once")
     });
-    let initial_workflow = workflow.clone();
     let settings = use_signal(move || {
         SettingsPageState::new(ApplicationSettings {
-            workflow: initial_workflow,
+            workflow,
             ..Default::default()
         })
     });
@@ -197,7 +196,7 @@ impl RenderHarness {
             operator: Arc::new(Mutex::new(self.operator.take())),
             analysis: Arc::new(Mutex::new(Some(std::mem::take(&mut self.analysis)))),
             exercises: Arc::new(Mutex::new(Some(std::mem::take(&mut self.exercises)))),
-            workflow: self.workflow.clone(),
+            workflow: self.workflow,
             preview,
             availability: RuntimeAvailability::Ready { camera_count },
             settings_store,
