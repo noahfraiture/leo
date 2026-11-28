@@ -29,8 +29,8 @@ events.jsonl + finalized MKVs + recording-complete
                                 `--> confirmed exercise + optional references + one model
                                       --> overlapping image windows, whole-checklist scan
                                       --> one consolidation of cited observations
-                                      --> optional independent closer look per criterion
-                                      --> original evidence + corrections + human assessment
+                                      --> automatic independent look at eligible uncertain findings
+                                      --> synchronized evidence review + instructor decisions
 ```
 
 Preview and recording make independent RTSP/TCP connections. Preview availability does not establish recording health, and a failed preview does not stop a recorder. Camera participation controls analysis sampling. Excluded cameras remain visible and record for the complete active session.
@@ -44,10 +44,10 @@ Preview and recording make independent RTSP/TCP connections. Preview availabilit
 | `session::controller` | Creates an active event log and durably appends validated operator actions. |
 | `session::event_log` | Defines and strictly replays the private versioned JSONL schema into a completed `Session`. |
 | `session::catalog` | Lists only ended, marker-gated sessions and durably creates the completion marker. |
-| `exercise` | Saves one operator-owned checklist, immutable revisions and manually imported reference originals; AI assistance produces source-linked proposals and questions, kept distinct from operator decisions. |
+| `exercise` | Owns editable checklists, ambiguity questions, captioned object photos, demonstration clip ranges and published revisions. |
 | `model` | Explicit provider transports, structured request contracts and scheduling under a shared memory allowance. |
-| `analysis::evidence` | Reuses recorded sampling schedules, resolves source identities, extracts bounded images and seekable playback clips. |
-| `analysis::process` | Bounds file-producing media conversions and owns child cleanup on completion, timeout, polling errors, and normal desktop shutdown. |
+| `analysis::evidence` | Reuses recorded sampling schedules, resolves source identities, extracts student images and prepares camera playback segments on a shared recording clock. |
+| `media::process` | Bounds file-producing media conversions and owns child cleanup on completion, timeout, polling errors, and normal desktop shutdown. |
 | `analysis::run` | Freezes inputs, scans each window once for all criteria, consolidates observations, optionally rechecks one episode, and saves separate operator review history. |
 | `analysis::session` / `analyzer` | Historical single-model evaluator retained for reproducible prior experiments; not the desktop Analyze flow. |
 
@@ -198,7 +198,7 @@ All files needed to move and resume a completed session remain below one directo
 |-- exercises/<exercise-id>/
 |   |-- draft.json
 |   |-- revisions/<revision-id>.json
-|   `-- assets/<asset-id>.<jpg|png>
+|   `-- assets/<asset-id>.<jpg|png|mp4> and media metadata
 `-- sessions/
     `-- <start-request-UTC-ms>/
         |-- events.jsonl
@@ -208,7 +208,6 @@ All files needed to move and resume a completed session remain below one directo
         |   |-- checkpoint.json
         |   |-- responses/
         |   |-- references/
-        |   |-- review.json
         |   |-- operator-review.json
         |   `-- cache/
         `-- recordings/
@@ -242,35 +241,17 @@ Discovery scans direct children only and rejects symbolic links. A completed ses
 
 Absolute paths are excluded from checkpoint plan identity, so a completed directory can move intact to another local filesystem path. Leo does not perform that move.
 
-## Checklist And Evidence Analysis
+## Exercise preparation and recording review
 
-The operator prepares an exercise through four screens: source/context, reference images, clarification/final wording, and confirmation. The original checklist, model proposals, questions, operator answers and one final checklist stay separate. Source changes make old answers visibly stale; confirmation requires explicit reconciliation. A saved publication is immutable.
+The exercise editor owns one instructor-authored checklist. The exercise store publishes immutable revisions containing stable checkpoint identities, scene and order policy, instructor answers, exercise-wide captioned images and checkpoint ranges on a demonstration. The optional ambiguity checker returns a quote and a question about a checkpoint. A response applies only to the draft that generated it.
 
-Library discovery isolates damaged configuration folders and keeps their paths visible for repair while healthy drafts remain available. A damaged publication does not discard its editable draft or affect other configurations; its storage warning persists through ordinary edits, and the unreadable publication is not offered for analysis. Discovery leaves retained files untouched. Folder buttons verify a direct directory and await the platform launcher asynchronously, so the launch wait does not block navigation or recording controls; the file browser can remain open after Leo closes.
+A recording can have several independent runs. The backend freezes the selected revision, instructor assets, model, recording identities and evidence windows at launch. Each window is scanned once for the complete checklist. Consolidation validates student citations. Eligible uncertain findings get one automatic independent look at the original interval and additional student frames. The combined finding and both underlying responses remain in the run.
 
-Clarification rows have stable runtime identities separate from their persisted text. Queued remove, answer and source-confirmation events target those identities, so a removed row cannot retarget a neighboring question or trigger an index panic. The identities survive route changes, saves and new suggestions within the editor, and are neither saved nor sent to a provider.
-
-Back and Continue clamp their state changes to the four preparation steps. Already queued clicks cannot underflow the first step or move beyond confirmation.
-
-Operator text fields use native initial values while input events update their root-owned draft. Delayed host renders cannot replace more recent typing; returning to the editor restores the draft's current text. A new review explicitly replaces the displayed suggestions, and Apply replaces the final checklist fields. Add consumes pasted steps and replaces the cleared input. Runtime edit identities reject input queued from the previous fields and prevent an old Add event from consuming a newer paste buffer. Criterion identities and reference links remain stable.
-
-`create_run` rechecks the selected recording's session identity before discovering media, rejecting a folder replaced after catalogue selection. It freezes the exercise revision, reference originals, one model, evidence options, execution limits, source hashes and all planned windows. Every overlapping window receives the complete checklist once. A text consolidation combines all cited observations into one result per criterion. There is no multi-reader vote, per-window visual reviewer, evidence selector or agent retrieval loop.
-
-An optional independent closer look receives original images, reference pixels if enabled, and the operator's policy, without the first verdict. It is limited to one episode per criterion and must retain every original citation. Distant or over-budget evidence remains for human review. Reference pixels and automatic rechecks default off; manual rechecks share the same single allowance. Configuration ambiguity and unresolved contradictions stay Cannot verify.
-
-Sampling preserves recorded camera participation, cadence, source identities and gaps. Missing samples cannot prove omission or hidden state. Responses are saved before checkpoints; explicit Resume reuses completed jobs and preserves failures. Older strategy runs are read-only summaries with their original files retained, not resumed under the replacement engine.
-
-The operator can inspect original footage, save a reasoned correction, mark each current result reviewed and record an overall student assessment. Corrections never overwrite model output. A changed result makes its review and the previous overall assessment stale. The next run starts with fresh review state.
-
-Only one human review write is admitted per run. Review decision writes temporarily disable that run's model actions, and active model work blocks its overall assessment Save before the new checkpoint arrives. Draft editing, navigation and writes to other runs remain available. The same admission checks guard queued clicks as well as the visible buttons.
-
-Correction reasons and assessment notes retain native typing across delayed renders. A successful correction save replaces its reason field only when the submitted draft still matches; later edits remain intact. The reason field's runtime identity also includes its criterion, so selection changes restore the correct unsaved draft.
-
-The candidate viewer creates a bounded MP4 derivative from the cited MKV segment with seeking and up to one minute of context. Repeated identical clicks share a pending preparation; another timestamp or context length starts a new request, and failed preparation can be retried. Reopening the same canonical derivative reuses its asset URL. Each accepted request gives the player a distinct identity so it resets to the selected citation and rejects older metadata callbacks. Reference examples stay separately labeled. See [analysis workflow](analysis-workflow.md) for contracts, persistence and limits.
+The review workspace places clickable checkpoints beside synchronized camera footage. Every camera maps the shared session clock to its recorded segments, including gaps. The media registry serves bounded byte ranges for seekable student playback and the frozen instructor demonstration. Saving a checkpoint writes the instructor judgment, comment, optional pinned moment and review mark atomically. An optional overall assessment belongs to that exact set of reviewed findings. [Exercise preparation and recording evaluation](analysis-workflow.md)
 
 ## End-To-End Coverage
 
-Leo has focused integration slices plus three opt-in macOS recording and analysis E2E scenarios. They use the same explicit two-fixture setup: both fixture-camera binaries and the production WKWebView application entry point. The scenarios cover the complete Start-through-Analyze flow, resuming unfinished jobs after one provider failure, and recording when preview startup fails, including participation changes, a forced metadata-write failure, retained playable video, and a subsequent session. The fixed setup does not constrain production camera count. Additional zero-camera checks cover library recovery alongside damaged files, queued clarification events, bounded preparation navigation, delayed typing, explicit proposal application, paste/delete/publication controls, legacy model assignments and profile persistence. They verify saved edits; only the proposal check contacts the loopback mock provider.
+The recording scenarios drive the production desktop entry point and two fixture cameras through Start, Stop, analysis and recovery. The review scenario saves and reopens instructor judgments and verifies synchronized playback. Additional desktop scenarios cover editing and publishing a checkpoint with a clip, shared caption and clarification, exercise library recovery, and application settings.
 
 | Coverage | What is real | What is substituted or absent |
 | --- | --- | --- |
@@ -285,8 +266,6 @@ The desktop E2E creates a strict owner-only temporary settings file and injects 
 
 Before driving a scenario, the native driver also runs the production preview-reader program against controlled video elements and a reader double. This checks delayed unmount/remount ownership and normal attachment/cleanup without opening an extra connection; it is separate from the scenario's real WebRTC preview checks.
 
-A separate local review-text scenario reuses recording and analysis setup to check delayed typing, correction consumption, saved notes and draft restoration across runs. It omits playback operations, allowing these checks when the platform rejects scripted playback. The complete scenario still requires playback, seeking and decoded pixels.
-
 Packaged-app pointer automation and physical-camera acceptance remain separate work. External-storage loss has an optional manual drill in the [validation checklist](validation.md); hot recovery is not implemented. The complete desktop scenario has a doubly gated real-OpenAI mode for manual output judgment.
 
 ## Virtual Cameras
@@ -300,7 +279,7 @@ One `camera` process represents one local fixture-backed source and supervises a
 
 Each RTSP stream is available at `/axis-media/media.amp`. The fixture publisher loops the video and scales a live center crop back to the source dimensions. A relative zoom command changes that crop for every reader of this camera. Pan and tilt remain validation-only. HTTP health becomes available after FFmpeg publishes its first frame. Ctrl-C or a child exit shuts down both children.
 
-During an active session, `operator::zoom_camera(operator, camera_id, direction)` resolves the configured camera and calls `backend::zoom::step`. The backend checks the channel's VAPIX command list and sends one relative movement of +1000 or -1000 device units. The RTSP URL's `camera` query parameter selects the Axis channel (default 1). An optional per-camera `controlUrl` in settings.json specifies a separate HTTP(S) origin and owns its credentials. The default uses the RTSP host and credentials over HTTPS on port 443. A request failure returns to the caller independently of the recording lifecycle.
+During recording, the controls beside the Monitor camera grid offer Zoom out and Zoom in for the selected camera. `operator::spawn_zoom_camera` binds each click to that camera and calls `backend::zoom::step`. The backend checks the channel's VAPIX command list and sends one relative movement of +1000 or -1000 device units. The RTSP URL's `camera` query parameter selects the Axis channel (default 1). An optional per-camera `controlUrl` in settings.json specifies a separate HTTP(S) origin and owns its credentials. The default uses the RTSP host and credentials over HTTPS on port 443. Pending requests and errors belong to the camera for the duration of the session. Other cameras and Stop remain available. Ending the session cancels pending control work.
 
 ## Development Recipes
 
@@ -312,11 +291,12 @@ just camera-2
 just app
 ```
 
-On first run, `just app` opens Settings. Add the two fixture RTSP URLs shown in the README, save, and restart to activate the example. `just vlc` inspects camera 1 independently. `just css` regenerates the app's checked-in Tailwind CSS and daisyUI output.
+On first run, `just app` opens Settings. Add the two fixture RTSP URLs shown in the README, save, and restart to activate the example. `just vlc` inspects camera 1 independently. `just css` regenerates the app's local Tailwind CSS and daisyUI output.
 
-The local media checks must be selected by these exact test names; never run a blanket ignored suite:
+Run the named local checks using `just test-e2e`. Individual media checks can also be selected by exact name as shown below. The [test recipes](../justfile) list every scenario.
 
 ```bash
+nix develop --command cargo test -p backend analysis::run::tests::references::frozen_demonstration_keeps_its_checkpoint_and_ordered_model_panels -- --ignored --exact
 nix develop --command cargo test -p backend analysis::video::extractor::tests::extracts_fixture_frame_as_jpeg -- --ignored --exact
 nix develop --command cargo test -p backend analysis::session::tests::full_local_ffmpeg_and_mock_model_analysis_uses_pre_and_post_gap_segments -- --ignored --exact --nocapture
 nix develop --command cargo test -p camera --test rtsp_stream zoom_changes_only_the_selected_recording -- --ignored --exact
@@ -333,7 +313,7 @@ LEO_E2E_REAL_OPENAI=0 LEO_RUN_PAID_OPENAI_TEST=0 cargo test -p camera --features
 LEO_E2E_REAL_OPENAI=0 LEO_RUN_PAID_OPENAI_TEST=0 cargo test -p camera --features desktop-e2e --test desktop_e2e desktop_analysis_resumes_after_transient_provider_failure -- --ignored --exact --nocapture --test-threads=1
 LEO_E2E_REAL_OPENAI=0 LEO_RUN_PAID_OPENAI_TEST=0 cargo test -p camera --features desktop-e2e --test desktop_e2e desktop_recording_remains_usable_without_preview -- --ignored --exact --nocapture --test-threads=1
 LEO_E2E_REAL_OPENAI=0 LEO_RUN_PAID_OPENAI_TEST=0 cargo test -p camera --features desktop-e2e --test desktop_e2e library::desktop_exercise_library_keeps_healthy_configurations_available -- --ignored --exact --nocapture --test-threads=1
-LEO_E2E_REAL_OPENAI=0 LEO_RUN_PAID_OPENAI_TEST=0 cargo test -p camera --features desktop-e2e --test desktop_e2e questions::desktop_question_events_keep_the_remaining_answer_intact -- --ignored --exact --nocapture --test-threads=1
+LEO_E2E_REAL_OPENAI=0 LEO_RUN_PAID_OPENAI_TEST=0 cargo test -p camera --features desktop-e2e --test desktop_e2e editing::desktop_preparation_publishes_the_selected_clip_caption_and_answer -- --ignored --exact --nocapture --test-threads=1
 ```
 
 ## Paid Evaluation Gates

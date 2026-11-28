@@ -10,7 +10,7 @@ Leo is a local desktop app for recording and analyzing a student's exercise from
 | [`backend`](backend/) | Recording, sessions, local media processing, and analysis. |
 | [`camera`](camera/) | Fixture-backed virtual Axis camera for development and tests. |
 
-See [`docs/architecture.md`](docs/architecture.md) for system design and [`docs/validation.md`](docs/validation.md) for local, provider, and physical-hardware checks.
+The [exercise and recording guide](docs/analysis-workflow.md) covers preparing checkpoints, starting an analysis and reviewing camera footage. See [the architecture](docs/architecture.md) for system design and [validation checks](docs/validation.md) for local, provider and physical-hardware coverage.
 
 ## Compare vision models
 

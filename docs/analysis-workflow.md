@@ -1,107 +1,66 @@
-# Analysis workflow
+# Exercise preparation and recording evaluation
 
-Leo prepares an exercise once and evaluates completed recordings against one operator-confirmed checklist. Models supply cited observations and proposed results. The operator owns policy, corrections and the final student assessment.
+## Prepare an exercise
 
-## Operator flow
+An instructor edits one draft on one screen. Publishing creates an immutable revision that can be used in multiple recording analyses.
 
-| Operator step | Automatic work | Saved result |
-| --- | --- | --- |
-| 1. Name the exercise, enter context, choose ordering policy, paste original steps | Assign stable criterion IDs | Editable draft |
-| 2. Upload JPEG/PNG references, label their object/state/purpose and link steps | Validate images; preserve original bytes and prepare previews, without AI | Reference assets |
-| 3. Optionally request wording assistance; review suggestions and answer questions | Video-blind, source-linked review from the selected model | Source, editable proposal and questions remain distinct |
-| Edit the final checklist freely; apply or dismiss the proposal | Preserve operator-added steps, deletions, order and reference links | One authoritative final checklist |
-| 4. Review and confirm | Check source/answer freshness; publish an immutable revision | Confirmed exercise |
-| Select a completed recording and one analysis model; start | Freeze inputs and execute the simple flow below | A new independent run |
-| Review results, original clips and any closer look; correct findings if needed | Validate citations and save append-only correction history | Original model findings plus operator corrections |
-| Mark each result reviewed; save the overall student assessment | Bind the assessment to those exact results | Pass / Needs practice / Needs more evidence, chosen by the operator |
+| In the editor | Used by the instructor and model |
+| --- | --- |
+| Name the exercise and describe the scene. Choose whether the listed order matters. | The same context and ordering rule apply to every checkpoint. |
+| Add, edit or reorder checkpoints. Give each a short title and an observable requirement. | The title identifies it in the results list. The requirement defines what to evaluate. |
+| Import object images and caption them, for example “the yellow parts box”. | The images and captions are available throughout the exercise. |
+| Open a checkpoint's **Sequence clips** section. Choose a demonstration video, or select a clip from the current demonstration. Mark **Set start here** and **Set end here**, then **Attach clip**. | Each checkpoint lists its own playable examples. Several checkpoints can use the same video. |
+| Optionally select **Check for ambiguity**. Read the quoted wording and answer or dismiss the question in place. | The instructor controls the wording. Only current, answered questions are supplied as clarifications during analysis. |
+| Save the draft or publish. | An analysis uses the exact published revision selected at launch. |
 
-Drafts can be saved at any step. Edited or dismissed proposals survive saving. A source edit does not silently change the final wording or reuse an answer to a different question: the operator must reconfirm or remove stale questions. Added final steps can explicitly be included in preparation without replacing earlier source text. Unanswered questions remain pending policy, never invented requirements.
+## Evaluate a recording
+
+1. Open **Recordings**, then click a recording. Choose a published exercise and a model for a new analysis, or open a previous run for that recording.
+2. During analysis, the activity log shows the stage, progress and any failure. **Resume** continues from saved replies.
+3. Review the checkpoint list. Each row shows its requirement, judgment and review status. **Needs attention only** filters to unmet and uncertain decisions.
+4. Select a checkpoint and click a citation or seek on the shared recording timeline. All available cameras follow the same play, pause and seek controls. A camera gap is shown at its actual position. Retry can restore an unavailable angle while the others stay on screen. Instructor examples open separately.
+5. Save a judgment of **Met**, **Not met** or **Cannot verify**. A comment and pinned recording time are optional. Saving also marks the checkpoint reviewed and advances to the next outstanding item.
+6. Once all checkpoints are reviewed, the instructor can save an overall outcome and note on the same screen. Later changes to a checkpoint make the old overall decision historical.
 
 ## Automatic analysis
 
-```text
-confirmed checklist + context + operator answers + labeled references
-                         + completed recording + one model
-                                      |
-                         freeze inputs and verify sources
-                                      |
-                overlapping images: scan the WHOLE checklist
-                      once per chronological window
-                                      |
-                one text consolidation of all cited observations
-                                      |
-                Met / Not met / Cannot verify + policy issues
-                                      |
-                optional independent closer look for a criterion
-                original images + full checklist + operator policy
-                WITHOUT the earlier verdict or model explanation
-                                      |
-                preserve both findings and their original evidence
-                                      |
-                       operator review and assessment
-```
+Each chronological window contains student frames from the recorded sampling periods and the full checklist. A single model scans each window. A text consolidation then combines the observations into one finding per checkpoint. The backend validates the checkpoint identities and accepts only cited student frames observed for that checkpoint.
 
-Reference labels and context are always supplied. Actual reference pixels and automatic closer looks are separate options, both off by default while their quality benefit is assessed. A manual closer look is available even with automatic rechecks off. Both use the same one-request allowance per criterion; an explicit retry of a failed request is not another evidence search.
+For an initial **Cannot verify**, Leo can make one independent request when the original citations identify a bounded interval, additional frames exist, and the uncertainty is visual. It includes all the original citations, fresh frames from the same episode and the instructor's policy and examples. It withholds the first verdict and explanation. Planning allows two seconds of surrounding footage on each side and up to one minute in total. An unspecified exercise rule, distant citations or insufficient image capacity leave the finding for the instructor.
 
-A closer look covers the original citations and an optional operator-selected timestamp, with two seconds of context on either side, within one episode of at most one minute. The model's image limit includes relevant reference images. The planner refuses to drop contrary or distant citations to force a result. If additional eligible images cannot fit, it explains the limitation for manual review. One criterion's sampling does not consume another criterion's access to the same episode.
+Both machine readings and their evidence are saved. The review screen presents the combined judgment, reason and citations. A conflict stays uncertain. When an older run contains conflicting readings of a decisive finding, its observations and camera citations can be expanded separately. Missing images do not establish that a student omitted a step.
 
-All returned criteria and citations are validated. Consolidation must account for every checklist item and can cite only that item's observed frames. Reference images cannot count as student evidence. Contradictory decisive findings remain Cannot verify; both are retained. Images cannot resolve an unspecified operator policy. Missing observations are not proof that a step was omitted.
+## Instructor media in a run
 
-This pipeline has no multiple-reader aggregation, per-window second review, evidence selector, index retrieval agent, object tracker, demonstration calibration or native-video inference.
+Object photos and their captions apply to the whole exercise. Leo imports a demonstration once as a seekable H.264 MP4. Checkpoint clips use start-inclusive, end-exclusive ranges on that video. Publishing fixes the ranges and media identities. Starting a run copies the verified video and object photos into the recording, so re-opening the run does not depend on the current exercise library.
 
-## Responsibilities
-
-| Component | Responsibility |
-| --- | --- |
-| `backend::exercise` | Original/final checklist, source-linked preparation, manual reference imports and immutable publications |
-| `backend::model` | Provider transport, structured output contracts and model capacity |
-| `analysis::evidence` | Recorded sampling periods, source hashes, candidate identities, extraction and playback |
-| `analysis::run::engine` | Sequential scan, consolidation, optional recheck, explicit resume and progress |
-| `analysis::run::jobs` | Stateless prompts, operator policy and independent recheck requests |
-| `analysis::run::recheck` | One bounded episode preserving required citations |
-| `analysis::run::results` | Response validation and conservative combination of preserved findings |
-| `analysis::run::store` / `legacy` | Atomic persistence, recovery and read-only older history |
-| `analysis::run::review` | Append-only corrections, review marks and human student assessments |
-| `app::exercises` / `app::analysis` | Root-owned state and tasks scoped by exercise, recording and run |
-| `app::inference` / `app::media` | Shared inference admission and registered, bounded playback assets |
+For model requests, each clip contributes one image with four frames in chronological reading order (fewer for sub-four-millisecond ranges). The saved input labels identify the checkpoint and sample times. The instructor can play the full-motion clip. A scan includes all examples. A focused recheck includes the global objects and clips for the selected checkpoint. Planning reserves one image slot per photo or clip sheet ahead of student frames. If the model cannot accommodate the examples and camera windows, the run reports the capacity problem before inference. Only student frames can be cited as evidence.
 
 ## Storage and recovery
 
 ```text
 exercises/<exercise-id>/
   draft.json
+  draft-original-<sha256>.json  original source-based draft, retained on first edit
   revisions/<revision-id>.json
-  assets/<asset-id>.jpg or .png
+  assets/                 imported photos, normalized demonstration and metadata
 sessions/<recording>/analyses/<run-id>/
-  inputs.json             immutable schema-2 configuration and source identities
-  checkpoint.json         current jobs, evidence and result projection
-  responses/              accepted typed replies and exact sent-image hashes
-  references/             copied original reference bytes
-  review.json             append-only per-criterion human corrections
-  operator-review.json    review marks and overall human assessments
-  cache/                  reproducible images and playback clips
+  inputs.json             frozen exercise, model, settings, windows and recording identities
+  checkpoint.json         job progress, available evidence and combined findings
+  responses/              accepted replies and the identities of images sent
+  references/             verified instructor photos, demonstration and clip samples
+  operator-review.json    checkpoint decisions, comments, pins and overall assessments
+  cache/                  student images and seekable playback segments
 ```
 
-No provider secrets are stored in run inputs. Resume uses current credentials only when the saved connection identity matches. Changed source recordings or changed cached images are rejected. Loading a run also checks the current recording metadata identity, so replacing the recording at the same folder cannot admit further analysis or human review writes into its old run. An interrupted checkpoint is reconstructed from durable responses; completed requests are not repeated. Provider failures pause without silent retry. A request interrupted before its response was saved may be sent again only through explicit Resume.
+Starting a run verifies the recording and the published exercise. Each accepted reply is saved before advancing its checkpoint. A provider failure pauses the run. Resume checks the saved connection, prompt version and media identities and reuses accepted work. A call interrupted before its reply reached disk can be sent again. Credentials stay outside run inputs.
 
-Renaming a provider connection or updating its credentials does not replace frozen run inputs. Resume still requires the same connection ID, normalized destination URL and transport.
+Checkpoint saves check the finding and previous decision version under a run-local lock. A review mark, judgment, comment and timestamp are written together. An overall assessment is tied to the versions of every reviewed checkpoint. Selecting another recording, run or checkpoint preserves its own unsaved edits during the desktop session.
 
-Exercise JSON is limited to 16 MiB and run JSON to 64 MiB. Writers reject oversized serialized data before publication, preserving the last readable draft, checkpoint or review history.
+Completed runs retain their frozen inputs and original decisions. Earlier schema-2 runs can supply corrections from `review.json`. The old prompt version requires starting a new run for further model work. Run-format 1 appears in the read-only archive. A damaged or missing run is reported separately from other saved runs.
 
-Run-format 1 history remains discoverable as a read-only summary. Its original inputs, evidence, replies and correction files stay in place. It cannot resume through the schema-2 engine. A new analysis creates a separate run instead of migrating or overwriting it.
+Earlier exercise revisions keep the instructor's answers and the original wording of each question, including questions about removed steps. The first save of a source-based draft archives the complete original beside its editable copy. When reopening a run from the first whole-checklist prompt, Leo checks each response against that run's saved reference setting, photo order and checkpoint links.
 
-Refreshing history hides cached runs whose saved files are missing or unreadable, retaining unsaved review drafts in memory for restoration. Reads cannot hide an active run or replace progress received after the read began. If the recording moves to a different catalogue folder, history reloads from that folder after current model and review writes finish; older workers cannot publish into the new selection. A failure to read the history folder remains a visible storage error.
+## Validation
 
-Queued Start, Resume and closer-look actions verify the current folder and wait for pending history reads before claiming work. Resume and closer looks also require an available cached run, so retained drafts cannot execute an unavailable history entry.
-
-Frame extraction has a 60-second process deadline; preparing a playback clip has a 120-second deadline. Timed-out converters are killed and reaped, and incomplete derivatives are not published. Normal desktop shutdown also stops and reaps active converters and rejects new conversions from workers that are still running.
-
-The overall assessment is valid only for a ready run whose current findings and corrections match the reviewed version. New evidence or a correction invalidates affected review marks; a pending or failed recheck makes the previous overall assessment historical. Review state never transfers to another recording or rerun.
-
-Leo uses settings schema 5. Preparation and evaluation select model profiles directly; old model-set settings no longer select readers for this flow. Settings changes still require restart. Recording remains available with missing optional analysis configuration.
-
-## Validation and limits
-
-Deterministic tests verify contracts, citations, source preservation, request counts, independent evidence, recovery and review invalidation. Desktop acceptance uses actual WKWebView, two fixture cameras, recording, FFmpeg extraction, playback and operator controls, with a scripted loopback model service. These establish software behavior, not accuracy or readiness for autonomous student grading.
-
-Reference file decoding and provenance are covered by backend tests; the desktop acceptance does not automate the native file chooser. Long-recording accuracy, model runtime and the optional additions need separate controlled evaluations. Large consolidations can exceed a provider's context capacity: the run pauses rather than silently discarding observations. Source footage still may not reveal hidden states or small actions. Candidate judgments require operator review.
+The workspace tests cover publication, reference provenance, image capacity, finding and citation validation, independent rechecks, resume and review versioning. The local desktop scenarios exercise native WKWebView controls, FFmpeg and a loopback model service. Those tests validate software behavior. Measuring model accuracy on student recordings requires a labeled evaluation set.
