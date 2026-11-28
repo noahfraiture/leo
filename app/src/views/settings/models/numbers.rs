@@ -1,6 +1,9 @@
 use dioxus::prelude::*;
 
-use super::super::state::{SettingsContext, SettingsField, SettingsPageState};
+use super::super::{
+    field::SettingsInput,
+    state::{SettingsContext, SettingsField, SettingsPageState},
+};
 
 /// Numeric input with persistent unfinished text, inline validation, and no silent fallback value.
 #[component]
@@ -8,8 +11,8 @@ pub fn NumberField(
     name: &'static str,
     label: &'static str,
     value: Option<u64>,
-    minimum: u64,
-    maximum: u64,
+    #[props(default = 1)] minimum: u64,
+    #[props(default = u64::MAX)] maximum: u64,
     onvalid: EventHandler<Option<u64>>,
     model_id: Option<String>,
     #[props(default = false)] optional: bool,
@@ -33,41 +36,16 @@ pub fn NumberField(
         "workflow-{}-{name}",
         model_id.as_deref().unwrap_or("policy")
     );
-    let error_id = format!("{id}-error");
     rsx! {
-        div { class: "flex flex-col gap-1",
-            label { r#for: id.clone(), "{label}" }
-            input {
-                id,
-                class: "input input-bordered w-full",
-                r#type: "text",
-                inputmode: "numeric",
-                initial_value: text,
-                placeholder: if optional { "Provider default" } else { "" },
-                aria_invalid: error.as_ref().map(|_| "true"),
-                aria_describedby: error.as_ref().map(|_| error_id.clone()),
-                oninput: move |event| {
-                    let parsed = record_input(
-                        &mut state.write(),
-                        field.clone(),
-                        event.value(),
-                        minimum,
-                        maximum,
-                        optional,
-                    );
-                    if let Ok(value) = parsed {
-                        onvalid.call(value);
-                    }
-                },
-            }
-            if let Some(ref error) = error {
-                p {
-                    id: error_id.clone(),
-                    class: "text-error text-sm",
-                    role: "alert",
-                    "{error}"
+        SettingsInput {
+            id, label, value: text, error, inputmode: "numeric",
+            placeholder: if optional { "Provider default" } else { "" },
+            oninput: move |text| {
+                let parsed = record_input(&mut state.write(), field.clone(), text, minimum, maximum, optional);
+                if let Ok(value) = parsed {
+                    onvalid.call(value);
                 }
-            }
+            },
         }
     }
 }
@@ -80,6 +58,18 @@ fn record_input(
     maximum: u64,
     optional: bool,
 ) -> Result<Option<u64>, ()> {
+    if let SettingsField::WorkflowNumber {
+        model_id: Some(id), ..
+    } = &field
+        && !page
+            .draft
+            .workflow
+            .models
+            .iter()
+            .any(|model| &model.id == id)
+    {
+        return Err(());
+    }
     let trimmed = text.trim();
     let parsed = if trimmed.is_empty() && optional {
         Ok(None)
@@ -161,9 +151,10 @@ mod tests {
             model_id: Some("test".into()),
             name: "images",
         };
-        assert!(record_input(&mut page, field, "0".into(), 1, u64::MAX, false).is_err());
+        assert!(record_input(&mut page, field.clone(), "0".into(), 1, u64::MAX, false).is_err());
         assert!(page.submission().is_err());
         page.remove_workflow_model("test");
+        assert!(record_input(&mut page, field, "2".into(), 1, u64::MAX, false).is_err());
         assert!(page.submission().is_ok());
         assert!(page.number_inputs.is_empty());
         assert!(page.field_errors.is_empty());

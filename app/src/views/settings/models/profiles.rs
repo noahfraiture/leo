@@ -1,35 +1,34 @@
-use crate::views::SettingsContext;
+use crate::views::{SettingsContext, settings::field::SettingsInput};
 use backend::model::ModelProfile;
 use dioxus::prelude::*;
 
-use super::numbers::NumberField;
+use super::{
+    edit::{edit_row, model as find_model},
+    numbers::NumberField,
+};
 
 /// Models carry their estimated local memory allowance; hosted models use zero.
 #[component]
 pub fn Models() -> Element {
     let mut state = use_context::<SettingsContext>().state;
-    let settings = state.read().draft.workflow.clone();
+    let page = state.read();
+    let settings = &page.draft.workflow;
     rsx! {
         div { class: "flex flex-col gap-3",
-            h3 { class: "font-semibold", "2. Models" }
-            for (i, model) in settings.models.iter().enumerate() {
+            for model in &settings.models {
                 div {
                     key: "{model.id}",
-                    class: "rounded-box border border-base-300 p-3 grid grid-cols-1 gap-2",
-                    label {
-                        "Display name"
-                        input {
-                            class: "input input-bordered w-full",
-                            initial_value: "{model.name}",
-                            oninput: move |e| state.write().draft.workflow.models[i].name = e.value(),
-                        }
+                    class: "grid gap-3 rounded-lg bg-base-200/60 p-3 sm:grid-cols-2",
+                    SettingsInput {
+                        label: "Display name", value: model.name.clone(),
+                        oninput: edit_row(state, &model.id, find_model, |m, value| m.name = value),
                     }
-                    label {
-                        "Connection"
+                    label { class: "form-control text-sm",
+                        span { class: "font-medium", "Connection" }
                         select {
                             class: "select select-bordered w-full",
                             value: "{model.provider_id}",
-                            onchange: move |e| state.write().draft.workflow.models[i].provider_id = e.value(),
+                            onchange: edit_row(state, &model.id, find_model, |m, e: FormEvent| m.provider_id = e.value()),
                             option { value: "", selected: model.provider_id.is_empty(), "Select connection" }
                             for p in &settings.providers {
                                 // Select the option when it mounts, before the native select has a value.
@@ -37,14 +36,9 @@ pub fn Models() -> Element {
                             }
                         }
                     }
-                    label {
-                        "Model identifier"
-                        input {
-                            class: "input input-bordered w-full",
-                            initial_value: "{model.model}",
-                            placeholder: "Identifier from your model server",
-                            oninput: move |e| state.write().draft.workflow.models[i].model = e.value(),
-                        }
+                    SettingsInput {
+                        label: "Model identifier", value: model.model.clone(), placeholder: "Identifier from your model server",
+                        oninput: edit_row(state, &model.id, find_model, |m, value| m.model = value),
                     }
                     NumberField {
                         name: "memory",
@@ -53,65 +47,53 @@ pub fn Models() -> Element {
                         value: Some(u64::from(model.memory_cost_mib)),
                         minimum: 0,
                         maximum: 49152,
-                        onvalid: move |value| {
+                        onvalid: edit_row(state, &model.id, find_model, |m, value| {
                             if let Some(value) = value {
-                                state.write().draft.workflow.models[i].memory_cost_mib = value as u32;
+                                m.memory_cost_mib = value as u32;
                             }
-                        },
-                    }
-                    p { class: "text-xs opacity-70",
-                        "Include room for image processing and model working memory. 1024 MiB = 1 GiB."
+                        }),
                     }
                     NumberField {
                         name: "images",
                         model_id: model.id.clone(),
                         label: "Maximum images per request",
                         value: Some(model.image_limit as u64),
-                        minimum: 1,
                         maximum: usize::MAX as u64,
-                        onvalid: move |value| {
+                        onvalid: edit_row(state, &model.id, find_model, |m, value| {
                             if let Some(value) = value {
-                                state.write().draft.workflow.models[i].image_limit = value as usize;
+                                m.image_limit = value as usize;
                             }
-                        },
+                        }),
                     }
                     NumberField {
                         name: "tokens",
                         model_id: model.id.clone(),
                         label: "Maximum output tokens",
                         value: model.max_output_tokens,
-                        minimum: 1,
-                        maximum: u64::MAX,
                         optional: true,
-                        onvalid: move |value| state.write().draft.workflow.models[i].max_output_tokens = value,
+                        onvalid: edit_row(state, &model.id, find_model, |m, value| m.max_output_tokens = value),
                     }
-                    label {
-                        "Reasoning effort (optional)"
+                    label { class: "form-control text-sm",
+                        span { class: "font-medium", "Reasoning effort (optional)" }
                         input {
                             class: "input input-bordered w-full",
                             value: model.reasoning_effort.clone().unwrap_or_default(),
-                            placeholder: "For example: low",
-                            onchange: move |e| {
-                                state.write().draft.workflow.models[i].reasoning_effort = (!e
-                                    .value()
-                                    .trim()
-                                    .is_empty())
-                                    .then(|| e.value());
-                            },
+                            placeholder: "e.g. low",
+                            onchange: edit_row(state, &model.id, find_model, |m, e: FormEvent| {
+                                let value = e.value();
+                                m.reasoning_effort = (!value.trim().is_empty()).then_some(value);
+                            }),
                         }
                     }
-                    if model.resolve(&settings.providers).is_err() {
-                        p { class: "text-warning text-sm",
-                            "Complete the model identifier, name, connection and image limit."
-                        }
+                    if let Err(error) = settings.resolve_model(&model.id) {
+                        p { class: "text-warning text-sm sm:col-span-2", "{error}" }
                     }
                     button {
-                        class: "btn btn-ghost btn-sm justify-self-start",
+                        class: "btn btn-ghost btn-sm justify-self-start sm:col-span-2",
                         r#type: "button",
-                        onclick: move |_| {
-                            let mut page = state.write();
-                            let id = page.draft.workflow.models[i].id.clone();
-                            page.remove_workflow_model(&id);
+                        onclick: {
+                            let id = model.id.clone();
+                            move |_| state.write().remove_workflow_model(&id)
                         },
                         "Remove model"
                     }

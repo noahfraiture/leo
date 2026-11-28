@@ -7,7 +7,7 @@ use dioxus::{dioxus_core::NoOpMutations, prelude::*};
 use super::{Settings, SettingsContext, SettingsPageState};
 use crate::{
     settings::{CameraSettings, Settings as ApplicationSettings, SettingsStore, WorkflowSettings},
-    test_support::opening_tag_with_marker,
+    test_support::{opening_tag_before, opening_tag_with_marker},
 };
 
 #[derive(Clone)]
@@ -139,8 +139,24 @@ fn settings_controls_are_disabled_while_the_background_save_is_running() {
 
     let html = render_settings(state, None);
 
-    assert!(opening_tag_with_marker(&html, "fieldset", "disabled").contains("disabled"));
-    crate::test_support::assert_button_disabled(&html, "Saving settings...", true);
+    let form_contents = html
+        .split_once("<form")
+        .unwrap()
+        .1
+        .split_once("</form>")
+        .unwrap()
+        .0;
+    let save = opening_tag_before(form_contents, "button", "Saving settings...");
+    assert!(
+        save.contains(r#"type="submit""#) && save.contains("disabled"),
+        "{save}"
+    );
+    let fields = opening_tag_before(
+        form_contents,
+        "fieldset",
+        r#"aria-labelledby="settings-cameras-title""#,
+    );
+    assert!(fields.contains("disabled"), "{fields}");
 }
 
 #[test]

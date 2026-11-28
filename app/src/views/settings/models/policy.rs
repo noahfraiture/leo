@@ -7,10 +7,13 @@ use super::numbers::NumberField;
 #[component]
 pub fn Execution() -> Element {
     let mut state = use_context::<SettingsContext>().state;
-    let settings = state.read().draft.workflow.clone();
+    let page = state.read();
+    let settings = &page.draft.workflow;
     rsx! {
-        div { class: "flex flex-col gap-2",
-            h3 { class: "font-semibold", "4. Resources and evidence" }
+        div { class: "grid gap-3 sm:grid-cols-2",
+            p { class: "text-sm opacity-70 sm:col-span-2",
+                "Leo processes one request at a time. Allow space for image processing and other apps. Your local server manages idle models."
+            }
             NumberField {
                 name: "memory",
                 label: "Memory available for models (MiB, maximum 49152)",
@@ -23,14 +26,10 @@ pub fn Execution() -> Element {
                     }
                 },
             }
-            p { class: "text-sm opacity-70",
-                "Checklist review and analysis use one model at a time. Its estimated memory allowance must fit this budget; hosted models use zero local memory. Leave room for the operating system and other apps. Your local server must manage unused models; Leo cannot unload them."
-            }
             NumberField {
                 name: "concurrent",
                 label: "Maximum simultaneous requests",
                 value: Some(settings.execution.max_concurrent_jobs as u64),
-                minimum: 1,
                 maximum: 16,
                 onvalid: move |value| {
                     if let Some(value) = value {
@@ -42,7 +41,6 @@ pub fn Execution() -> Element {
                 name: "per-model",
                 label: "Requests per model",
                 value: Some(settings.execution.max_jobs_per_model as u64),
-                minimum: 1,
                 maximum: 16,
                 onvalid: move |value| {
                     if let Some(value) = value {
@@ -50,15 +48,10 @@ pub fn Execution() -> Element {
                     }
                 },
             }
-            p { class: "text-xs opacity-70",
-                "The current workflow sends one request at a time. These saved limits do not enable parallel analysis."
-            }
             NumberField {
                 name: "timeout",
                 label: "Request timeout (seconds)",
                 value: Some(settings.execution.request_timeout_seconds),
-                minimum: 1,
-                maximum: u64::MAX,
                 onvalid: move |value| {
                     if let Some(value) = value {
                         state.write().draft.workflow.execution.request_timeout_seconds = value;
@@ -69,8 +62,6 @@ pub fn Execution() -> Element {
                 name: "span",
                 label: "Maximum span of a frame window (milliseconds)",
                 value: Some(settings.evidence.max_prompt_span_ms),
-                minimum: 1,
-                maximum: u64::MAX,
                 onvalid: move |value| {
                     if let Some(value) = value {
                         state.write().draft.workflow.evidence.max_prompt_span_ms = value;
@@ -89,7 +80,7 @@ pub fn Execution() -> Element {
                     }
                 },
             }
-            p { class: "text-xs opacity-70",
+            p { class: "text-xs opacity-70 sm:col-span-2",
                 "References count toward each request's image limit. Sampling intervals and camera participation come from the recording."
             }
         }
