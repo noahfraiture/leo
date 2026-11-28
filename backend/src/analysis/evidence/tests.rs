@@ -48,6 +48,16 @@ fn reference_budget_keeps_camera_sets_complete_and_full_coverage() {
         assert!(window.frame_ids.len() + 2 <= 6);
         assert!(window.end_ms - window.start_ms <= 2000);
     }
+
+    // Even the first timestamp can stand alone when the next one is beyond the time limit.
+    let isolated = plan_windows(&m, 16, 2, 500, 1).unwrap();
+    assert_eq!(
+        isolated
+            .into_iter()
+            .map(|w| w.frame_ids)
+            .collect::<Vec<_>>(),
+        m.frame_sets,
+    );
 }
 
 #[test]

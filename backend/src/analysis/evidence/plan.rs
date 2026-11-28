@@ -101,7 +101,7 @@ pub fn plan_windows(
         .checked_sub(reference_count)
         .filter(|n| *n > 0)
         .ok_or_else(|| {
-            EvidenceError::Invalid("References leave no room for candidate evidence".into())
+            EvidenceError::Invalid(format!("The {reference_count} instructor examples use every available image slot (model limit {image_limit}). Choose a model with a larger image limit or publish fewer examples."))
         })?;
     if manifest.frame_sets.is_empty() || max_span_ms == 0 {
         return Err(EvidenceError::Invalid(
@@ -121,7 +121,6 @@ pub fn plan_windows(
     };
     let mut windows = Vec::new();
     let mut start = 0;
-    let mut processed = 0;
     while start < manifest.frame_sets.len() {
         let begin_ms = start_at(start)?;
         let mut end = start;
@@ -129,9 +128,10 @@ pub fn plan_windows(
         while end < manifest.frame_sets.len() {
             let set = &manifest.frame_sets[end];
             if set.len() > capacity {
-                return Err(EvidenceError::Invalid(
-                    "Required references and one complete camera set exceed the image limit".into(),
-                ));
+                return Err(EvidenceError::Invalid(format!(
+                    "The {reference_count} instructor examples plus {} camera images exceed the model limit of {image_limit}. Choose a larger model image limit or publish fewer examples.",
+                    set.len()
+                )));
             }
             let end_ms = start_at(end)?;
             if end_ms < begin_ms {
@@ -153,19 +153,6 @@ pub fn plan_windows(
             frame_ids.extend(set.clone());
             end += 1;
         }
-        if end <= processed {
-            // Overlap cannot bridge a recording gap wider than the allowed prompt span.
-            if end == processed
-                && start < processed
-                && start_at(processed)? - begin_ms > max_span_ms
-            {
-                start = processed;
-                continue;
-            }
-            return Err(EvidenceError::Invalid(
-                "Overlap prevents new evidence".into(),
-            ));
-        }
         windows.push(EvidenceWindow {
             frame_ids,
             start_ms: begin_ms,
@@ -174,13 +161,17 @@ pub fn plan_windows(
         if end == manifest.frame_sets.len() {
             break;
         }
-        if end - start <= overlap_sets {
+        let overlap_start = end.saturating_sub(overlap_sets).max(start);
+        if start_at(end)?.saturating_sub(start_at(overlap_start)?) > max_span_ms {
+            // A recording gap may make the requested overlap impossible even with free image slots.
+            start = end;
+        } else if overlap_start == start {
             return Err(EvidenceError::Invalid(
-                "Overlap prevents new evidence".into(),
+                "Too few image slots for overlapping camera windows. Increase the model image limit or reduce the exercise references.".into(),
             ));
+        } else {
+            start = overlap_start;
         }
-        processed = end;
-        start = end - overlap_sets;
     }
     Ok(windows)
 }
