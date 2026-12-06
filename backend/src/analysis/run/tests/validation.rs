@@ -648,3 +648,43 @@ fn distant_evidence_is_not_dropped_to_force_a_bounded_closer_look() {
     assert_eq!(snapshot.checkpoint.jobs, before.jobs);
     assert_eq!(snapshot.checkpoint.evidence, before.evidence);
 }
+
+#[test]
+fn recheck_restores_missing_frozen_frames_and_preserves_checkpoint_identities() {
+    let fixture = Fixture::new("http://127.0.0.1:1/v1");
+    let mut snapshot = fixture.snapshot();
+    let mut initial = finding(&snapshot, Judgment::CannotVerify);
+    initial.evidence_ids.push("C1-T2000".into());
+    snapshot.responses.push(SavedResponse {
+        job_id: String::new(),
+        frame_ids: Vec::new(),
+        sent_images: Vec::new(),
+        reference_hashes: Vec::new(),
+        output: JobOutput::Consolidate(completion(Consolidation {
+            findings: vec![initial],
+        })),
+    });
+    results::assess(&mut snapshot);
+    let missing = snapshot.checkpoint.evidence.frames.remove(1);
+    // Persisted identities take precedence in the checkpoint, while the independent request
+    // uses frozen ordering. Materialization validates the timeline again before inference.
+    let saved = &mut snapshot.checkpoint.evidence.frames[1];
+    saved.session_offset_ms = 100;
+    let saved = saved.clone();
+    snapshot.inputs.evidence_policy.automatic_recheck = true;
+
+    super::super::recheck::queue_automatic(&mut snapshot);
+
+    let evidence = &snapshot.checkpoint.evidence;
+    assert_eq!(evidence.frame(&missing.id), Some(&missing));
+    assert_eq!(evidence.frame(&saved.id), Some(&saved));
+    let job = snapshot.checkpoint.jobs.last().unwrap();
+    assert_eq!(job.kind, JobKind::Recheck);
+    assert_eq!(
+        job.frame_ids,
+        [
+            "C1-T0", "C1-T250", "C1-T500", "C1-T750", "C1-T1250", "C1-T1500", "C1-T1750",
+            "C1-T2000"
+        ]
+    );
+}

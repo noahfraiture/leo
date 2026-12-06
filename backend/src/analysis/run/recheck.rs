@@ -1,64 +1,49 @@
 //! One independent look at additional recorded frames around the original citations.
 use super::{RunError, RunResult, jobs, model::*};
-use crate::analysis::{EvidenceInterval, gather_evidence_with_budget};
-use uuid::Uuid;
+use crate::analysis::{
+    CandidateFrame, EvidenceInterval, EvidenceManifest, evidence::plan_additional_frames,
+};
+use std::collections::{HashMap, HashSet};
 
-/// Queue at most one closer look. Never discard distant or over-budget citations to force a verdict.
-fn queue(snapshot: &mut RunSnapshot, criterion_id: Uuid) -> RunResult<()> {
-    let assessment = snapshot
-        .checkpoint
-        .assessments
-        .iter()
-        .find(|assessment| assessment.criterion_id == criterion_id)
-        .ok_or_else(|| {
-            RunError::Invalid("Wait for the initial assessment before a closer look".into())
-        })?;
-    if assessment.policy_issue().is_some() {
-        return Err(RunError::Invalid("Clarify the exercise policy before starting a new analysis; more images cannot decide operator policy".into()));
-    }
-    let mut required = assessment.initial.evidence_ids.clone();
-    let frames = required
+/// Plan a bounded request before changing any checkpoint state.
+fn plan_recheck(
+    inputs: &RunInputs,
+    evidence: &EvidenceManifest,
+    assessment: &CriterionAssessment,
+) -> RunResult<(JobRecord, Vec<CandidateFrame>)> {
+    let criterion_id = assessment.criterion_id;
+    let required = &assessment.initial.evidence_ids;
+    let cited = required
         .iter()
         .map(|id| {
-            snapshot
-                .checkpoint
-                .evidence
+            evidence
                 .frame(id)
-                .cloned()
                 .ok_or_else(|| RunError::Invalid("Unknown candidate frame".into()))
         })
         .collect::<RunResult<Vec<_>>>()?;
-    let Some(start) = frames.iter().map(|frame| frame.session_offset_ms).min() else {
+    let Some(start) = cited.iter().map(|frame| frame.session_offset_ms).min() else {
         return Err(RunError::Invalid(
             "The first pass did not locate a recording interval to check.".into(),
         ));
     };
-    let end = frames
+    let end = cited
         .iter()
         .map(|frame| frame.session_offset_ms)
         .max()
         .unwrap();
     let start = start.saturating_sub(2_000);
-    let end = end
-        .saturating_add(2_000)
-        .min(snapshot.checkpoint.evidence.duration_ms);
+    let end = end.saturating_add(2_000).min(evidence.duration_ms);
     if end <= start || end - start > 60_000 {
         return Err(RunError::Invalid(
             "The evidence spans more than one bounded episode. Review it manually.".into(),
         ));
     }
-    let references =
-        super::examples::for_checkpoint(&snapshot.inputs.exercise, Some(criterion_id)).count();
-    let capacity = snapshot
-        .inputs
-        .model
-        .profile
-        .image_limit
-        .saturating_sub(references);
+    let references = super::examples::for_checkpoint(&inputs.exercise, Some(criterion_id)).count();
+    let capacity = inputs.model.profile.image_limit.saturating_sub(references);
     if capacity <= required.len() {
         return Err(RunError::Invalid("No room for additional images without dropping original evidence. Review manually or use a new run with a larger image limit.".into()));
     }
-    let mut cameras = frames
+    let mut cameras = cited
         .iter()
         .map(|frame| frame.camera_id)
         .collect::<Vec<_>>();
@@ -72,78 +57,96 @@ fn queue(snapshot: &mut RunSnapshot, criterion_id: Uuid) -> RunResult<()> {
             end_ms: end,
         })
         .collect::<Vec<_>>();
-    // Reuse the same independently planned episode even if another criterion gathered it first.
-    let mut evidence = snapshot.inputs.initial_evidence.clone();
-    for frame in &frames {
-        if evidence.frame(&frame.id).is_none() {
-            evidence.frames.push(frame.clone());
-        }
-    }
-    let extra = gather_evidence_with_budget(
-        &mut evidence,
+    let (frame_ids, missing) = plan_recheck_frames(
+        &inputs.initial_evidence,
+        evidence,
+        cited,
         &intervals,
         (capacity - required.len()).min(128),
     )?;
+    let job = jobs::record(inputs, JobKind::Recheck, Some(criterion_id), frame_ids)?;
+    Ok((job, missing))
+}
+
+/// Each criterion samples the same frozen baseline, even if an earlier closer look covered it.
+/// Return the ordered citations and just the frames missing from the current checkpoint.
+fn plan_recheck_frames(
+    initial: &EvidenceManifest,
+    checkpoint: &EvidenceManifest,
+    cited: Vec<&CandidateFrame>,
+    intervals: &[EvidenceInterval],
+    budget: usize,
+) -> RunResult<(Vec<String>, Vec<CandidateFrame>)> {
+    let mut baseline: Vec<_> = initial.frames.iter().collect();
+    baseline.sort_by_key(|frame| (frame.session_offset_ms, frame.camera_id));
+    // Frozen frames take precedence over checkpoint-only citations. With duplicate IDs,
+    // the first frame on the frozen timeline is the one the original plan resolves.
+    let available: HashMap<_, _> = cited
+        .iter()
+        .copied()
+        .chain(baseline.iter().rev().copied())
+        .map(|frame| (frame.id.as_str(), frame))
+        .collect();
+    let extra =
+        plan_additional_frames(initial, intervals, budget, |id| available.contains_key(id))?;
     if extra.is_empty() {
         return Err(RunError::Invalid(
             "No additional recorded images are available in this episode".into(),
         ));
     }
-    required.extend(extra);
-    required.sort_by_key(|id| {
-        evidence
-            .frame(id)
-            .map(|frame| (frame.session_offset_ms, frame.camera_id))
-    });
-    let job = jobs::record(
-        &snapshot.inputs,
-        JobKind::Recheck,
-        Some(criterion_id),
-        required,
-    )?;
-    for frame in evidence.frames {
-        if snapshot.checkpoint.evidence.frame(&frame.id).is_none() {
-            snapshot.checkpoint.evidence.frames.push(frame);
-        }
-    }
-    snapshot
-        .checkpoint
-        .evidence
+    let mut requested: Vec<_> = cited
+        .iter()
+        .map(|frame| available[frame.id.as_str()])
+        .chain(&extra)
+        .collect();
+    requested.sort_by_key(|frame| (frame.session_offset_ms, frame.camera_id));
+    let frame_ids = requested
+        .into_iter()
+        .map(|frame| frame.id.clone())
+        .collect();
+
+    // A resumed checkpoint can lack even an original frame. Keep the existing identity
+    // wherever present, and restore the first planned frame for each missing ID.
+    let mut present: HashSet<_> = checkpoint
         .frames
-        .sort_by_key(|frame| (frame.session_offset_ms, frame.camera_id));
-    snapshot.checkpoint.jobs.push(job);
-    snapshot.checkpoint.stage = RunStage::Rechecking;
-    Ok(())
+        .iter()
+        .map(|frame| frame.id.as_str())
+        .collect();
+    let missing = baseline
+        .into_iter()
+        .chain(&extra)
+        .filter(|frame| present.insert(frame.id.as_str()))
+        .cloned()
+        .collect();
+    Ok((frame_ids, missing))
 }
 
 pub fn queue_automatic(snapshot: &mut RunSnapshot) {
     if !snapshot.inputs.evidence_policy.automatic_recheck {
         return;
     }
-    let candidates: Vec<_> = snapshot
-        .checkpoint
-        .assessments
-        .iter()
-        .filter(|assessment| {
-            assessment.initial.judgment == Judgment::CannotVerify
-                && assessment.policy_issue().is_none()
-                && assessment.recheck_note.is_none()
-                && !snapshot.checkpoint.jobs.iter().any(|job| {
-                    job.kind == JobKind::Recheck
-                        && job.criterion_id == Some(assessment.criterion_id)
-                })
-        })
-        .map(|assessment| assessment.criterion_id)
-        .collect();
-    for id in candidates {
-        if let Err(error) = queue(snapshot, id)
-            && let Some(assessment) = snapshot
-                .checkpoint
-                .assessments
-                .iter_mut()
-                .find(|assessment| assessment.criterion_id == id)
+    let checkpoint = &mut snapshot.checkpoint;
+    for assessment in &mut checkpoint.assessments {
+        if assessment.initial.judgment != Judgment::CannotVerify
+            || assessment.policy_issue().is_some()
+            || assessment.recheck_note.is_some()
+            || checkpoint.jobs.iter().any(|job| {
+                job.kind == JobKind::Recheck && job.criterion_id == Some(assessment.criterion_id)
+            })
         {
-            assessment.recheck_note = Some(error.to_string());
+            continue;
+        }
+        match plan_recheck(&snapshot.inputs, &checkpoint.evidence, assessment) {
+            Ok((job, missing)) => {
+                checkpoint.evidence.frames.extend(missing);
+                checkpoint
+                    .evidence
+                    .frames
+                    .sort_by_key(|frame| (frame.session_offset_ms, frame.camera_id));
+                checkpoint.jobs.push(job);
+                checkpoint.stage = RunStage::Rechecking;
+            }
+            Err(error) => assessment.recheck_note = Some(error.to_string()),
         }
     }
 }

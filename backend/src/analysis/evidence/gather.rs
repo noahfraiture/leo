@@ -18,17 +18,36 @@ pub fn gather_evidence_with_budget(
     intervals: &[EvidenceInterval],
     max_new_frames: usize,
 ) -> Result<Vec<String>, EvidenceError> {
+    let existing: HashSet<_> = manifest
+        .frames
+        .iter()
+        .map(|frame| frame.id.as_str())
+        .collect();
+    let selected = plan_additional_frames(manifest, intervals, max_new_frames, |id| {
+        existing.contains(id)
+    })?;
+    let ids = selected.iter().map(|frame| frame.id.clone()).collect();
+    // Additional frames may be cited without changing the original reader windows.
+    manifest.frames.extend(selected);
+    manifest
+        .frames
+        .sort_by_key(|f| (f.session_offset_ms, f.camera_id));
+    Ok(ids)
+}
+
+/// Plan samples against frozen coverage, excluding frames already available to this reader.
+pub fn plan_additional_frames(
+    manifest: &EvidenceManifest,
+    intervals: &[EvidenceInterval],
+    max_new_frames: usize,
+    already_available: impl Fn(&str) -> bool,
+) -> Result<Vec<CandidateFrame>, EvidenceError> {
     if max_new_frames == 0 || max_new_frames > 128 {
         return Err(EvidenceError::Invalid(
             "Additional evidence budget must be between 1 and 128 frames".into(),
         ));
     }
     let mut new = BTreeMap::new();
-    let existing = manifest
-        .frames
-        .iter()
-        .map(|f| f.id.clone())
-        .collect::<HashSet<_>>();
     for interval in intervals {
         if interval.start_ms >= interval.end_ms
             || interval.end_ms > manifest.duration_ms
@@ -63,7 +82,7 @@ pub fn gather_evidence_with_budget(
             let mut offset = start;
             while offset < end {
                 let id = format!("C{}-T{}", interval.camera_id, offset);
-                if !existing.contains(&id) {
+                if !already_available(&id) {
                     let utc = manifest
                         .session_start_utc_ms
                         .checked_add(
@@ -95,27 +114,19 @@ pub fn gather_evidence_with_budget(
         }
     }
     let new: Vec<_> = new.into_values().collect();
-    let selected = if new.len() > max_new_frames {
-        (0..max_new_frames)
-            .map(|index| {
-                let offset = if max_new_frames == 1 {
-                    new.len() / 2
-                } else {
-                    index * (new.len() - 1) / (max_new_frames - 1)
-                };
-                new[offset].clone()
-            })
-            .collect::<Vec<_>>()
-    } else {
-        new
-    };
-    let ids = selected.iter().map(|f| f.id.clone()).collect();
-    // New frames are available by citation but do not alter the original reader coverage plan.
-    manifest.frames.extend(selected);
-    manifest
-        .frames
-        .sort_by_key(|f| (f.session_offset_ms, f.camera_id));
-    Ok(ids)
+    if new.len() <= max_new_frames {
+        return Ok(new);
+    }
+    Ok((0..max_new_frames)
+        .map(|index| {
+            let offset = if max_new_frames == 1 {
+                new.len() / 2
+            } else {
+                index * (new.len() - 1) / (max_new_frames - 1)
+            };
+            new[offset].clone()
+        })
+        .collect())
 }
 
 #[cfg(test)]
