@@ -1,4 +1,4 @@
-use dioxus::desktop::{Config, tao::event::Event};
+use dioxus::desktop::{Config, WindowBuilder, tao::event::Event};
 
 use super::{
     bootstrap::{Bootstrap, DesktopRuntime, Startup, prepare},
@@ -49,7 +49,11 @@ pub fn launch_with_store(
 
 fn desktop_config(mut runtime: DesktopRuntime, models: DesktopModels) -> Config {
     Config::new()
-        .with_on_window(|window, _| window.set_title("Leo"))
+        .with_window(
+            WindowBuilder::new()
+                .with_title("Leo")
+                .with_always_on_top(false),
+        )
         .with_custom_event_handler(move |event, _| {
             if matches!(event, Event::LoopDestroyed) {
                 models.shutdown();
