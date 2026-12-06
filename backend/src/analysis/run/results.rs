@@ -123,6 +123,21 @@ fn citations(ids: &[String], allowed: &[String]) -> RunResult<()> {
     }
     Ok(())
 }
+
+/// Interpret a model's standalone negative answer before validating and saving a new finding.
+pub fn normalize_configuration_issues(output: &mut JobOutput) {
+    let findings = match output {
+        JobOutput::Scan(_) => return,
+        JobOutput::Consolidate(completion) => completion.value.findings.as_mut_slice(),
+        JobOutput::Recheck(completion) => std::slice::from_mut(&mut completion.value),
+    };
+    for finding in findings {
+        if finding.policy_issue().is_none() {
+            finding.configuration_issue = None;
+        }
+    }
+}
+
 fn validate_finding(finding: &Finding, allowed: &[String]) -> RunResult<()> {
     citations(&finding.evidence_ids, allowed)?;
     if finding.reason.trim().is_empty() {
@@ -130,7 +145,7 @@ fn validate_finding(finding: &Finding, allowed: &[String]) -> RunResult<()> {
     }
     if finding.judgment != Judgment::CannotVerify
         && (finding.evidence_ids.is_empty()
-            || finding.configuration_issue.is_some()
+            || finding.policy_issue().is_some()
             || finding.conflicting_evidence)
     {
         return invalid(
@@ -185,7 +200,7 @@ pub fn assess(snapshot: &mut RunSnapshot) {
             let mut outcome = initial.clone();
             if let Some(check) = &recheck {
                 // More images can resolve visibility, but cannot define missing exercise policy.
-                if initial.configuration_issue.is_none() {
+                if initial.policy_issue().is_none() {
                     if initial.judgment == Judgment::CannotVerify
                         || initial.judgment == check.judgment
                     {

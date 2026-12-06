@@ -13,7 +13,7 @@ fn queue(snapshot: &mut RunSnapshot, criterion_id: Uuid) -> RunResult<()> {
         .ok_or_else(|| {
             RunError::Invalid("Wait for the initial assessment before a closer look".into())
         })?;
-    if assessment.configuration_issue.is_some() {
+    if assessment.policy_issue().is_some() {
         return Err(RunError::Invalid("Clarify the exercise policy before starting a new analysis; more images cannot decide operator policy".into()));
     }
     let mut required = assessment.initial.evidence_ids.clone();
@@ -126,7 +126,7 @@ pub fn queue_automatic(snapshot: &mut RunSnapshot) {
         .iter()
         .filter(|assessment| {
             assessment.initial.judgment == Judgment::CannotVerify
-                && assessment.configuration_issue.is_none()
+                && assessment.policy_issue().is_none()
                 && assessment.recheck_note.is_none()
                 && !snapshot.checkpoint.jobs.iter().any(|job| {
                     job.kind == JobKind::Recheck

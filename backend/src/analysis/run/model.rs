@@ -166,6 +166,22 @@ pub struct Finding {
     pub configuration_issue: Option<String>,
     pub conflicting_evidence: bool,
 }
+impl Finding {
+    /// The policy gap a model actually reported, including when replaying an older response.
+    pub fn policy_issue(&self) -> Option<&str> {
+        policy_issue(self.configuration_issue.as_deref())
+    }
+}
+
+fn policy_issue(raw: Option<&str>) -> Option<&str> {
+    raw.filter(|issue| {
+        let word = issue.trim().trim_end_matches(['.', '!', '?']).trim_end();
+        !["no", "false", "none"]
+            .iter()
+            .any(|negative| word.eq_ignore_ascii_case(negative))
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, rig_core::schemars::JsonSchema)]
 #[schemars(crate = "rig_core::schemars")]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -185,6 +201,13 @@ pub struct CriterionAssessment {
     pub initial: Finding,
     pub recheck: Option<Finding>,
     pub recheck_note: Option<String>,
+}
+
+impl CriterionAssessment {
+    /// Older review marks hash the original response text. Interpret negative strings without rewriting it.
+    pub fn policy_issue(&self) -> Option<&str> {
+        policy_issue(self.configuration_issue.as_deref())
+    }
 }
 
 /// Persisted response and the exact image identities used for it.

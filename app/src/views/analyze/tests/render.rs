@@ -365,6 +365,9 @@ fn a_run_using_a_retired_prompt_shows_its_progress_and_requires_a_new_analysis()
 fn ready_run_keeps_uncertainty_and_recording_gaps_visible() {
     let session_id = Uuid::new_v4();
     let mut run = test_snapshot(session_id, Uuid::new_v4(), RunStage::Ready);
+    run.checkpoint.assessments[0].recheck_note = Some(
+        "invalid analysis run: The first pass did not locate a recording interval to check.".into(),
+    );
     run.checkpoint
         .evidence
         .warnings
@@ -377,10 +380,50 @@ fn ready_run_keeps_uncertainty_and_recording_gaps_visible() {
     assert!(html.contains("Ready for review"));
     assert!(html.contains("Cannot verify"));
     assert!(html.contains("The closing action is obscured."));
+    assert!(html.contains("Automatic closer look skipped. The first pass did not locate a recording interval to check."));
     assert!(html.contains("Camera 17 has a recording gap from 0:10.230 to 0:10.575."));
     assert!(!html.contains("analysis-recheck"));
     assert!(html.contains("Your judgment"));
     assert!(!html.contains("analysis-resume"));
+}
+
+#[test]
+fn existing_review_shows_genuine_policy_issues_and_keeps_the_instructors_saved_decision() {
+    for (raw, shows_issue) in [
+        (" nOnE. ", false),
+        ("FALSE!", false),
+        ("No?", false),
+        ("No retry policy is defined.", true),
+    ] {
+        let session_id = Uuid::new_v4();
+        let mut run = test_snapshot(session_id, Uuid::new_v4(), RunStage::Ready);
+        let assessment = &mut run.checkpoint.assessments[0];
+        assessment.configuration_issue = Some(raw.into());
+        assessment.initial.configuration_issue = Some(raw.into());
+        let id = assessment.criterion_id;
+        // Historical instructor marks are bound to the hash of these exact stored strings.
+        run.operator_review
+            .marks
+            .push(backend::analysis::ReviewMark {
+                criterion_id: id,
+                basis: run.criterion_basis(id).unwrap(),
+                created_utc_ms: 1,
+                decision: Some(backend::analysis::CheckpointDecision {
+                    judgment: Judgment::Met,
+                    comment: "Instructor verified the footage".into(),
+                    timestamp_ms: None,
+                }),
+            });
+        let loaded: RunSnapshot =
+            serde_json::from_slice(&serde_json::to_vec(&run).unwrap()).unwrap();
+        assert!(loaded.is_reviewed(id));
+        let html = render_recording(prepared(session_id, Some(loaded)));
+        assert!(html.contains("Instructor verified the footage"));
+        assert_eq!(html.contains("Exercise needs clarification"), shows_issue);
+        if shows_issue {
+            assert!(html.contains(raw));
+        }
+    }
 }
 
 #[test]

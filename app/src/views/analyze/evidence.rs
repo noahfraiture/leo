@@ -67,6 +67,11 @@ pub fn EvidenceViewer(session_id: Uuid, run_id: Uuid, criterion_id: Uuid) -> Ele
     });
     let basis = draft.basis;
     let citations = citation_labels(snapshot, &finding.evidence_ids, &cameras);
+    // Older runs store the analysis error prefix even when skipping a closer look was expected.
+    let skipped = finding
+        .recheck_note
+        .as_deref()
+        .map(|note| note.strip_prefix("invalid analysis run: ").unwrap_or(note));
     rsx! {
         section {
             class: "panel flex flex-col gap-4",
@@ -104,7 +109,10 @@ pub fn EvidenceViewer(session_id: Uuid, run_id: Uuid, criterion_id: Uuid) -> Ele
                     span { class: judgment_class(finding.judgment), "{judgment_label(finding.judgment)}" }
                 }
                 p { class: "mt-1", "{finding.reason}" }
-                if let Some(issue) = &finding.configuration_issue {
+                if finding.recheck.is_none() && let Some(reason) = skipped {
+                    p { class: "mt-1", "Automatic closer look skipped. {reason}" }
+                }
+                if let Some(issue) = finding.policy_issue() {
                     p { class: "mt-1 text-warning", "Exercise needs clarification: {issue}" }
                 }
                 if !citations.is_empty() {

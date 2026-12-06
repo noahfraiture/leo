@@ -237,6 +237,13 @@ pub struct ModelServer {
 }
 impl ModelServer {
     pub fn new(fail_once: bool) -> Self {
+        Self::with_responses(fail_once, |_, _| {})
+    }
+
+    pub fn with_responses(
+        fail_once: bool,
+        edit: impl Fn(&str, &mut Value) + Send + 'static,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         listener.set_nonblocking(true).unwrap();
@@ -271,7 +278,8 @@ impl ModelServer {
                     let body = request_body(&request);
                     let criteria = body["detail"]["checklist"]["criteria"].as_array();
                     let finding = |id: &Value, evidence: Value| json!({"criterionId":id,"judgment":"cannotVerify","reason":"The observations do not establish the entire required action.","evidenceIds":evidence,"configurationIssue":null,"conflictingEvidence":false});
-                    let output = match body["jobKind"].as_str().unwrap() {
+                    let kind = body["jobKind"].as_str().unwrap();
+                    let mut output = match kind {
                         "scan" => {
                             json!({"observations":criteria.unwrap().iter().map(|item| json!({"criterionId":item["id"],"description":"The object is visible in this window.","evidenceIds":[body["candidateFrames"][0]["id"]]})).collect::<Vec<_>>()})
                         }
@@ -285,6 +293,7 @@ impl ModelServer {
                         ),
                         other => panic!("unexpected request {other}"),
                     };
+                    edit(kind, &mut output);
                     (
                         200,
                         json!({"id":"fixture","model":"fixture","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":output.to_string()}}]}),

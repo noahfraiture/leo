@@ -513,6 +513,78 @@ fn contradictory_closer_look_preserves_both_findings_and_requires_review() {
     );
 }
 
+#[tokio::test]
+async fn a_literal_negative_policy_answer_allows_one_recheck_and_a_real_policy_gap_blocks_it() {
+    const POLICY: &str = "No retry policy is defined.";
+    let server = ModelServer::with_responses(false, |kind, output| match kind {
+        "consolidate" => {
+            output["findings"][0]["configurationIssue"] = "  nO. ".into();
+            output["findings"][1]["configurationIssue"] = POLICY.into();
+        }
+        "recheck" => output["configurationIssue"] = " fAlSe! ".into(),
+        _ => {}
+    });
+    let fixture = Fixture::new(&server.base_url);
+    execute_run(fixture.request(), |_| {}).await.unwrap();
+    let mut run = fixture.snapshot();
+    let initial = &run.checkpoint.assessments;
+    assert_eq!(initial[0].initial.configuration_issue, None);
+    assert_eq!(
+        initial[1].initial.configuration_issue.as_deref(),
+        Some(POLICY)
+    );
+    let eligible = initial[0].criterion_id;
+
+    run.inputs.evidence_policy.automatic_recheck = true;
+    super::super::recheck::queue_automatic(&mut run);
+    assert_eq!(
+        run.checkpoint
+            .jobs
+            .iter()
+            .filter(|j| j.kind == JobKind::Recheck)
+            .map(|j| j.criterion_id)
+            .collect::<Vec<_>>(),
+        vec![Some(eligible)]
+    );
+    fixture
+        .store
+        .save_checkpoint(fixture.run_id, &run.checkpoint)
+        .unwrap();
+    fixture.cache_frames();
+    execute_run(fixture.request(), |_| {}).await.unwrap();
+    let stored = fixture.snapshot();
+    let second_reading = stored.checkpoint.assessments[0].recheck.as_ref().unwrap();
+    assert_eq!(second_reading.configuration_issue, None);
+    assert_eq!(stored.checkpoint.assessments[0].configuration_issue, None);
+    assert!(stored.checkpoint.assessments[1].recheck.is_none());
+}
+
+#[tokio::test]
+async fn malformed_policy_answers_still_pause_before_publication() {
+    for (issue, diagnostic) in [
+        (
+            serde_json::json!("   "),
+            "Configuration issues need an explanation",
+        ),
+        (
+            serde_json::json!(false),
+            "did not match the expected JSON structure",
+        ),
+    ] {
+        let server = ModelServer::with_responses(false, move |kind, output| {
+            if kind == "consolidate" {
+                output["findings"][0]["configurationIssue"] = issue.clone();
+            }
+        });
+        let fixture = Fixture::new(&server.base_url);
+        let error = execute_run(fixture.request(), |_| {}).await.unwrap_err();
+        assert!(error.to_string().contains(diagnostic), "{error}");
+        let checkpoint = fixture.snapshot().checkpoint;
+        assert_eq!(checkpoint.stage, RunStage::Paused);
+        assert!(checkpoint.assessments.is_empty());
+    }
+}
+
 #[test]
 fn a_policy_issue_found_by_the_closer_look_remains_visible_in_the_combined_result() {
     let fixture = Fixture::new("http://127.0.0.1:1/v1");

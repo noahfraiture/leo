@@ -135,7 +135,7 @@ pub async fn complete(
         Duration::from_secs(snapshot.inputs.execution.request_timeout_seconds),
     )?;
     let schema = super::schema::for_job(snapshot, job)?;
-    let output = match job.kind {
+    let mut output = match job.kind {
         JobKind::Scan => JobOutput::Scan(
             client
                 .complete_with_schema(&prepared.request, schema)
@@ -152,6 +152,7 @@ pub async fn complete(
                 .await?,
         ),
     };
+    super::results::normalize_configuration_issues(&mut output);
     let response = SavedResponse {
         job_id: job.id.clone(),
         frame_ids: job.frame_ids.clone(),
