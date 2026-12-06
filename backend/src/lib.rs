@@ -12,6 +12,7 @@ pub mod runtime;
 pub mod session;
 pub mod zoom;
 
+mod atomic_file;
 mod file_lock;
 mod media;
 pub use file_lock::FileLock;

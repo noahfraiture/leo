@@ -369,17 +369,7 @@ pub fn write_bytes(path: &Path, bytes: &[u8], replace: bool) -> RunResult<()> {
     ensure_directory(parent)?;
     let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
     temporary.write_all(bytes)?;
-    temporary.flush()?;
-    temporary.as_file().sync_all()?;
-    if replace {
-        temporary.persist(path).map_err(|error| error.error)?;
-    } else {
-        temporary
-            .persist_noclobber(path)
-            .map_err(|error| error.error)?;
-    }
-    File::open(parent)?.sync_all()?;
-    Ok(())
+    Ok(crate::atomic_file::publish(temporary, path, replace)?)
 }
 
 pub fn ensure_directory(path: &Path) -> RunResult<()> {

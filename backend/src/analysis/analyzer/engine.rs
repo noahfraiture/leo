@@ -351,11 +351,7 @@ fn save_checkpoint(checkpoint: &AnalysisCheckpoint, path: &Path) -> Result<()> {
     let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
     serde_json::to_writer_pretty(temporary.as_file_mut(), checkpoint)?;
     temporary.as_file_mut().write_all(b"\n")?;
-    temporary.as_file_mut().flush()?;
-    temporary.as_file().sync_all()?;
-    temporary.persist(path).map_err(|error| error.error)?;
-    std::fs::File::open(parent)?.sync_all()?;
-    Ok(())
+    Ok(crate::atomic_file::publish(temporary, path, true)?)
 }
 
 fn plan_fingerprint(
