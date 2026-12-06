@@ -28,20 +28,19 @@ fn job(role: JobRole) -> StructuredJob {
     }
 }
 
+async fn mock_completion(
+    model: &MockCompletionModel,
+    job: &StructuredJob,
+) -> Result<Completion<Answer>> {
+    let request = structured_request(job, job.max_output_tokens, None, schema_for!(Answer))?;
+    complete(model, request, Duration::from_secs(2)).await
+}
+
 #[tokio::test]
 async fn structured_request_keeps_role_schema_and_reports_unknown_usage() {
     let model = MockCompletionModel::text(r#"{"observed":true}"#);
     let job = job(JobRole::ChecklistClarifier);
-    let result: Completion<Answer> = complete(
-        &model,
-        &job,
-        Duration::from_secs(2),
-        Some(128),
-        None,
-        schema_for!(Answer),
-    )
-    .await
-    .unwrap();
+    let result: Completion<Answer> = mock_completion(&model, &job).await.unwrap();
     assert_eq!(result.value, Answer { observed: true });
     assert_eq!(result.usage, None);
     let requests = model.requests();
@@ -57,15 +56,7 @@ async fn structured_request_keeps_role_schema_and_reports_unknown_usage() {
 #[tokio::test]
 async fn malformed_json_never_becomes_a_candidate_assessment() {
     let model = MockCompletionModel::text(r#"{"observed":"secret-model-output"}"#);
-    let result = complete::<_, Answer>(
-        &model,
-        &job(JobRole::VisualReviewer),
-        Duration::from_secs(2),
-        None,
-        None,
-        schema_for!(Answer),
-    )
-    .await;
+    let result = mock_completion(&model, &job(JobRole::VisualReviewer)).await;
     let error = result.unwrap_err();
     assert!(matches!(error, Error::InvalidResponse { .. }));
     assert!(!format!("{error:?}").contains("secret-model-output"));
@@ -74,15 +65,7 @@ async fn malformed_json_never_becomes_a_candidate_assessment() {
 #[tokio::test]
 async fn provider_failure_is_sanitized_without_retrying() {
     let model = MockCompletionModel::new([MockTurn::error("secret-key and full request")]);
-    let result = complete::<_, Answer>(
-        &model,
-        &job(JobRole::VisualReader),
-        Duration::from_secs(2),
-        None,
-        None,
-        schema_for!(Answer),
-    )
-    .await;
+    let result = mock_completion(&model, &job(JobRole::VisualReader)).await;
     assert!(matches!(result, Err(Error::RequestFailed)));
     assert_eq!(model.request_count(), 1);
 }
@@ -123,15 +106,7 @@ async fn duplicate_image_ids_fail_before_a_model_request() {
     };
     job.images = vec![image.clone(), image];
     let model = MockCompletionModel::default();
-    let result = complete::<_, Answer>(
-        &model,
-        &job,
-        Duration::from_secs(2),
-        None,
-        None,
-        schema_for!(Answer),
-    )
-    .await;
+    let result = mock_completion(&model, &job).await;
     assert!(matches!(result, Err(Error::InvalidImage)));
     assert_eq!(model.request_count(), 0);
 }
@@ -298,11 +273,32 @@ fn wire_server(
     transport: Transport,
     edit_response: impl FnOnce(&mut serde_json::Value) + Send + 'static,
 ) -> (String, std::thread::JoinHandle<(String, serde_json::Value)>) {
-    use std::{
-        io::{Read, Write},
-        net::TcpListener,
-        thread,
-    };
+    use std::io::Write;
+    http_fixture(move |stream| {
+        let mut response = match transport {
+            Transport::Responses => serde_json::json!({
+                "id":"response-test", "object":"response", "created_at":1,
+                "status":"completed", "model":"explicit-model", "tools":[],
+                "output":[{"type":"message", "id":"message-test", "status":"completed",
+                    "role":"assistant", "content":[{"type":"output_text", "annotations":[],
+                    "text":"{\"observed\":true}"}]}]
+            }),
+            Transport::ChatCompletions => serde_json::json!({
+                "id":"chat-test", "object":"chat.completion", "created":1,
+                "model":"explicit-model", "choices":[{"index":0,"finish_reason":"stop",
+                    "message":{"role":"assistant","content":"{\"observed\":true}"}}]
+            }),
+        };
+        edit_response(&mut response);
+        let response = response.to_string();
+        write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", response.len(), response).unwrap();
+    })
+}
+
+fn http_fixture(
+    reply: impl FnOnce(&mut std::net::TcpStream) + Send + 'static,
+) -> (String, std::thread::JoinHandle<(String, serde_json::Value)>) {
+    use std::{io::Read, net::TcpListener, thread};
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
@@ -319,6 +315,7 @@ fn wire_server(
                 Err(error) => panic!("accept fixture request: {error}"),
             }
         };
+        stream.set_nonblocking(false).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
@@ -356,24 +353,53 @@ fn wire_server(
             bytes.extend_from_slice(&buffer[..count]);
         }
         let request = serde_json::from_slice(&bytes[header_end..header_end + length]).unwrap();
-        let mut response = match transport {
-            Transport::Responses => serde_json::json!({
-                "id":"response-test", "object":"response", "created_at":1,
-                "status":"completed", "model":"explicit-model", "tools":[],
-                "output":[{"type":"message", "id":"message-test", "status":"completed",
-                    "role":"assistant", "content":[{"type":"output_text", "annotations":[],
-                    "text":"{\"observed\":true}"}]}]
-            }),
-            Transport::ChatCompletions => serde_json::json!({
-                "id":"chat-test", "object":"chat.completion", "created":1,
-                "model":"explicit-model", "choices":[{"index":0,"finish_reason":"stop",
-                    "message":{"role":"assistant","content":"{\"observed\":true}"}}]
-            }),
-        };
-        edit_response(&mut response);
-        let response = response.to_string();
-        write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", response.len(), response).unwrap();
+        reply(&mut stream);
         (path, request)
     });
     (format!("http://{address}/v1"), thread)
+}
+
+#[tokio::test]
+async fn stalled_managed_request_closes_the_stream_and_preserves_the_wire_contract() {
+    use crate::runtime::ModelPreset;
+    use std::io::{Read, Write};
+    let (base_url, server) = http_fixture(|socket| {
+        socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {\"choices\":[],\"prompt_progress\":{\"processed\":24}}\n\n").unwrap();
+        socket.flush().unwrap();
+        // The single model slot can be reused as soon as the client drops this response.
+        assert_eq!(socket.read(&mut [0]).unwrap(), 0);
+    });
+    let provider = ProviderConnection {
+        id: ModelPreset::PROVIDER_ID.into(),
+        name: "Local server".into(),
+        base_url,
+        transport: Transport::ChatCompletions,
+        api_key: "private-test-key".into(),
+    };
+    let profile = ModelPreset::Standard.snapshot().profile;
+    let client = ModelClient::new(&provider, &profile, Duration::from_millis(400)).unwrap();
+    let error = client
+        .complete::<Answer>(&job(JobRole::VisualReviewer))
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        Error::Stalled {
+            stage: "processing the prompt",
+            prompt_tokens: Some(24),
+            generated_tokens: None,
+            ..
+        }
+    ));
+    let (path, body) = tokio::task::spawn_blocking(move || server.join().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(path, "/v1/chat/completions");
+    assert_eq!(body["model"], profile.model);
+    assert_eq!(body["response_format"]["type"], "json_schema");
+    assert_eq!(body["max_tokens"], 128);
+    assert_eq!(body["stream"], true);
+    assert_eq!(body["return_progress"], true);
+    assert_eq!(body["timings_per_token"], true);
+    assert_eq!(body["stream_options"]["include_usage"], true);
 }

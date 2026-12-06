@@ -358,7 +358,9 @@ name = "backend"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "eventsource-stream",
  "ffmpeg-sidecar",
+ "futures-util",
  "http-auth",
  "image",
  "percent-encoding",

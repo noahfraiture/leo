@@ -2,6 +2,7 @@ use backend::{
     analysis::EvidencePolicy,
     model::{ExecutionPolicy, ModelSnapshot},
     profiles::{ImageDetailPolicy, ImageSizePolicy},
+    runtime::ModelPreset,
 };
 use dioxus::prelude::*;
 
@@ -12,6 +13,7 @@ pub fn FrozenRunSettings(
     execution: ExecutionPolicy,
     evidence: EvidencePolicy,
 ) -> Element {
+    let local = model.provider.id == ModelPreset::PROVIDER_ID;
     let model = &model.profile;
     let output_limit = model
         .max_output_tokens
@@ -44,7 +46,11 @@ pub fn FrozenRunSettings(
                 p {
                     "Memory budget: {execution.memory_budget_mib} MiB. Concurrent requests: {execution.max_concurrent_jobs}. Requests per model: {execution.max_jobs_per_model}."
                 }
-                p { "Request timeout: {execution.request_timeout_seconds} seconds." }
+                if local {
+                    p { "When running this analysis, Leo allows {execution.request_timeout_seconds} seconds without model progress." }
+                } else {
+                    p { "Requests time out after {execution.request_timeout_seconds} seconds." }
+                }
             }
         }
     }

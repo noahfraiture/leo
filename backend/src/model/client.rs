@@ -2,18 +2,19 @@ use std::time::{Duration, Instant};
 
 use rig_core::{
     client::CompletionClient,
-    completion::{AssistantContent, CompletionModel},
+    completion::{AssistantContent, CompletionModel, CompletionRequest, Message},
     providers::openai,
     schemars::{JsonSchema, Schema, schema_for},
 };
 use serde::de::DeserializeOwned;
 
 use super::{
-    Completion, Error, ModelProfile, ProviderConnection, Result, StructuredJob, TokenUsage,
-    Transport,
+    Completion, Error, ModelProfile, ProviderConnection, Result, StructuredJob, Transport,
+    local::LocalClient, request::parse_completion,
 };
 
 enum ClientTransport {
+    Local(LocalClient),
     Responses(openai::responses_api::ResponsesCompletionModel),
     Chat(openai::completion::CompletionModel),
 }
@@ -45,15 +46,19 @@ impl CompletionStatus for openai::responses_api::CompletionResponse {
 impl CompletionStatus for openai::completion::CompletionResponse {
     fn ensure_complete(&self) -> Result<()> {
         // Rig projects the first choice into its generic response; check that same choice only.
-        match self
-            .choices
-            .first()
-            .map(|choice| choice.finish_reason.as_str())
-        {
-            Some("stop") => Ok(()),
-            Some("length") => Err(Error::OutputLimitReached),
-            _ => Err(Error::IncompleteResponse),
-        }
+        chat_finish_reason(
+            self.choices
+                .first()
+                .map(|choice| choice.finish_reason.as_str()),
+        )
+    }
+}
+
+pub fn chat_finish_reason(reason: Option<&str>) -> Result<()> {
+    match reason {
+        Some("stop") => Ok(()),
+        Some("length") => Err(Error::OutputLimitReached),
+        _ => Err(Error::IncompleteResponse),
     }
 }
 
@@ -82,30 +87,22 @@ impl ModelClient {
         if request_timeout.is_zero() {
             return Err(Error::InvalidRequest);
         }
-        let builder = openai::Client::builder()
-            .api_key(provider.api_key.clone())
-            .base_url(provider.base_url.trim().trim_end_matches('/'));
-        let client = if provider.id == crate::runtime::ModelPreset::PROVIDER_ID {
-            // Keep private recording frames on the managed loopback socket even on a proxied machine.
-            let http = reqwest::Client::builder()
-                .no_proxy()
-                .redirect(reqwest::redirect::Policy::none())
+        let transport = if provider.id == crate::runtime::ModelPreset::PROVIDER_ID {
+            ClientTransport::Local(LocalClient::new(provider, &profile.model)?)
+        } else {
+            let client = openai::Client::builder()
+                .api_key(provider.api_key.clone())
+                .base_url(provider.base_url.trim().trim_end_matches('/'))
                 .build()
                 .map_err(|_| Error::ClientConfiguration)?;
-            builder.http_client(http).build()
-        } else {
-            builder.build()
-        }
-        .map_err(|_| Error::ClientConfiguration)?;
-        let transport = match snapshot.transport {
-            Transport::Responses => {
-                ClientTransport::Responses(client.completion_model(profile.model.clone()))
+            match snapshot.transport {
+                Transport::Responses => {
+                    ClientTransport::Responses(client.completion_model(&profile.model))
+                }
+                Transport::ChatCompletions => {
+                    ClientTransport::Chat(client.completions_api().completion_model(&profile.model))
+                }
             }
-            Transport::ChatCompletions => ClientTransport::Chat(
-                client
-                    .completions_api()
-                    .completion_model(profile.model.clone()),
-            ),
         };
         let additional_parameters = profile
             .reasoning_effort
@@ -142,57 +139,53 @@ impl ModelClient {
         {
             return Err(Error::RequestExceedsModelLimits);
         }
-        let token_limit = job.max_output_tokens.or(self.max_output_tokens);
+        let request = structured_request(
+            job,
+            job.max_output_tokens.or(self.max_output_tokens),
+            self.additional_parameters.clone(),
+            schema,
+        )?;
         match &self.transport {
-            ClientTransport::Responses(model) => {
-                complete(
-                    model,
-                    job,
-                    self.timeout,
-                    token_limit,
-                    self.additional_parameters.clone(),
-                    schema,
-                )
-                .await
-            }
-            ClientTransport::Chat(model) => {
-                complete(
-                    model,
-                    job,
-                    self.timeout,
-                    token_limit,
-                    self.additional_parameters.clone(),
-                    schema,
-                )
-                .await
-            }
+            ClientTransport::Local(local) => local.complete(request, self.timeout).await,
+            ClientTransport::Responses(model) => complete(model, request, self.timeout).await,
+            ClientTransport::Chat(model) => complete(model, request, self.timeout).await,
         }
     }
 }
 
+fn structured_request(
+    job: &StructuredJob,
+    max_tokens: Option<u64>,
+    additional_params: Option<serde_json::Value>,
+    schema: Schema,
+) -> Result<CompletionRequest> {
+    let mut chat_history = rig_core::OneOrMany::one(Message::system(&job.instructions));
+    chat_history.push(job.message()?);
+    Ok(CompletionRequest {
+        model: None,
+        preamble: None,
+        chat_history,
+        documents: Vec::new(),
+        tools: Vec::new(),
+        temperature: None,
+        max_tokens,
+        tool_choice: None,
+        additional_params,
+        output_schema: Some(schema),
+        record_telemetry_content: false,
+    })
+}
+
 async fn complete<M: CompletionModel, T: DeserializeOwned>(
     model: &M,
-    job: &StructuredJob,
+    request: CompletionRequest,
     timeout: Duration,
-    token_limit: Option<u64>,
-    additional_parameters: Option<serde_json::Value>,
-    schema: Schema,
 ) -> Result<Completion<T>>
 where
     M::Response: CompletionStatus,
 {
-    let mut request = model
-        .completion_request(job.message()?)
-        .preamble(job.instructions.clone())
-        .output_schema(schema);
-    if let Some(limit) = token_limit {
-        request = request.max_tokens(limit);
-    }
-    if let Some(parameters) = additional_parameters {
-        request = request.additional_params(parameters);
-    }
     let started = Instant::now();
-    let response = tokio::time::timeout(timeout, request.send())
+    let response = tokio::time::timeout(timeout, model.completion(request))
         .await
         .map_err(|_| Error::Timeout)?
         // Raw provider errors may contain credentials, prompts, or returned image bytes.
@@ -207,26 +200,7 @@ where
         })
         .collect::<Vec<_>>()
         .join("\n");
-    if text.trim().is_empty() {
-        return Err(Error::MissingText);
-    }
-    let value = serde_json::from_str(&text).map_err(|error| Error::InvalidResponse {
-        line: error.line(),
-        column: error.column(),
-    })?;
-    let usage = response.usage;
-    Ok(Completion {
-        value,
-        usage: (usage.total_tokens != 0 || usage.input_tokens != 0 || usage.output_tokens != 0)
-            .then_some(TokenUsage {
-                input_tokens: usage.input_tokens,
-                output_tokens: usage.output_tokens,
-                total_tokens: usage.total_tokens,
-                cached_input_tokens: usage.cached_input_tokens,
-                reasoning_tokens: usage.reasoning_tokens,
-            }),
-        elapsed_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-    })
+    parse_completion(&text, response.usage, started.elapsed())
 }
 
 #[cfg(test)]

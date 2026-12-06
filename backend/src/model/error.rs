@@ -31,6 +31,16 @@ pub enum Error {
     ClientConfiguration,
     #[error("model request timed out")]
     Timeout,
+    #[error(
+        "local model stalled while {stage}. Last progress {last_progress_secs}s into the request. Paused after {idle_secs}s without progress. Prompt tokens processed {}. Generated tokens {}.", reported_count(.prompt_tokens), reported_count(.generated_tokens)
+    )]
+    Stalled {
+        stage: &'static str,
+        last_progress_secs: u64,
+        idle_secs: u64,
+        prompt_tokens: Option<u64>,
+        generated_tokens: Option<u64>,
+    },
     #[error("model request failed; check the configured endpoint, transport, and model")]
     RequestFailed,
     #[error(
@@ -62,4 +72,8 @@ impl From<rig_core::completion::CompletionError> for Error {
             None => Self::RequestFailed,
         }
     }
+}
+
+fn reported_count(value: &Option<u64>) -> String {
+    value.map_or_else(|| "unavailable".to_owned(), |count| count.to_string())
 }

@@ -132,3 +132,30 @@ pub struct Completion<T> {
     pub usage: Option<TokenUsage>,
     pub elapsed_ms: u64,
 }
+
+/// Decode only the final answer and retain provider usage without logging its content.
+pub fn parse_completion<T: serde::de::DeserializeOwned>(
+    text: &str,
+    usage: rig_core::completion::Usage,
+    elapsed: std::time::Duration,
+) -> Result<Completion<T>> {
+    if text.trim().is_empty() {
+        return Err(Error::MissingText);
+    }
+    let value = serde_json::from_str(text).map_err(|error| Error::InvalidResponse {
+        line: error.line(),
+        column: error.column(),
+    })?;
+    Ok(Completion {
+        value,
+        usage: (usage.total_tokens != 0 || usage.input_tokens != 0 || usage.output_tokens != 0)
+            .then_some(TokenUsage {
+                input_tokens: usage.input_tokens,
+                output_tokens: usage.output_tokens,
+                total_tokens: usage.total_tokens,
+                cached_input_tokens: usage.cached_input_tokens,
+                reasoning_tokens: usage.reasoning_tokens,
+            }),
+        elapsed_ms: u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX),
+    })
+}

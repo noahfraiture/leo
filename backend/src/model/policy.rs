@@ -11,6 +11,7 @@ pub struct ExecutionPolicy {
     pub max_concurrent_jobs: usize,
     /// Concurrent requests against the same physical model, including aliased profiles.
     pub max_jobs_per_model: usize,
+    /// Maximum time without inference progress for local models, or total request time for external providers.
     pub request_timeout_seconds: u64,
 }
 

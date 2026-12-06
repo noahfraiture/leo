@@ -115,9 +115,13 @@ fn provider_library_errors_cannot_bypass_application_log_redaction() {
         }),
     );
     let server = runtime.spawn(async move { axum::serve(listener, router).await.unwrap() });
-    let model = backend::runtime::ModelPreset::FastPreview
-        .snapshot()
-        .profile;
+    // Exercise the provider library's error logging under the application's subscriber.
+    let model = backend::model::ModelProfile {
+        provider_id: "redaction-fixture".into(),
+        ..backend::runtime::ModelPreset::FastPreview
+            .snapshot()
+            .profile
+    };
     let provider = backend::model::ProviderConnection {
         id: model.provider_id.clone(),
         name: "Log fixture".into(),

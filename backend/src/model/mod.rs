@@ -3,6 +3,7 @@
 mod client;
 mod configuration;
 mod error;
+mod local;
 mod policy;
 mod request;
 
