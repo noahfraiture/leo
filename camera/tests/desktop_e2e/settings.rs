@@ -49,32 +49,29 @@ fn run_scenarios(scenarios: &[&str]) -> (Value, Value) {
     let data = root.path().join("data");
     fs::create_dir(&data).unwrap();
     let mock = MockOpenAi::start();
+    // The preset scenarios exercise only the preference and need no preview ports.
+    let cameras: &[_] = if scenarios.contains(&"save-preset") {
+        &[]
+    } else {
+        &[
+            "127.0.0.1:1".parse().unwrap(),
+            "127.0.0.1:2".parse().unwrap(),
+        ]
+    };
     let settings = write_desktop_settings(
         root.path(),
         &data,
-        [
-            "127.0.0.1:1".parse().unwrap(),
-            "127.0.0.1:2".parse().unwrap(),
-        ],
+        cameras,
         5,
         "local-settings",
         "local-settings",
         Some(&format!("http://{}/v1", mock.address)),
     );
-    let mut original: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
-    if scenarios.contains(&"save-preset") {
-        // Both launches exercise only the preference; no preview ports are needed.
-        original["cameras"] = serde_json::json!([]);
-        fs::write(&settings, serde_json::to_vec_pretty(&original).unwrap()).unwrap();
-    }
+    let original = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
     for scenario in scenarios {
         let logs = root.path().join(scenario);
         fs::create_dir(&logs).unwrap();
-        let ready = logs.join("driver-ready");
-        let result = logs.join("driver-result");
-        let mut app = start_desktop_app(&settings, &ready, &result, scenario, true, &logs);
-        let message = wait_for_desktop_result(&mut app, &ready, &result);
-        assert!(message.starts_with("ok\n"), "{message}");
+        run_desktop_scenario(&settings, scenario, true, &logs, &logs);
     }
     let saved: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
     assert!(mock.requests.lock().unwrap().is_empty());

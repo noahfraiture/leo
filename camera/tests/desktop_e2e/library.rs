@@ -39,26 +39,15 @@ fn desktop_exercise_library_keeps_healthy_configurations_available() {
     let settings = write_desktop_settings(
         root.path(),
         &data,
-        [
-            "127.0.0.1:1".parse().unwrap(),
-            "127.0.0.1:2".parse().unwrap(),
-        ],
+        &[],
         5,
         "local-exercise-recovery",
         "local-exercise-recovery",
         Some(&format!("http://{}/v1", mock.address)),
     );
-    let mut config: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
-    config["cameras"] = json!([]);
-    fs::write(&settings, serde_json::to_vec_pretty(&config).unwrap()).unwrap();
     let logs = root.path().join("logs");
     fs::create_dir(&logs).unwrap();
-    let ready = root.path().join("driver-ready");
-    let result = root.path().join("driver-result");
-    let mut app = start_desktop_app(&settings, &ready, &result, "exercise-recovery", true, &logs);
-    let message = wait_for_desktop_result(&mut app, &ready, &result);
-
-    assert!(message.starts_with("ok\n"), "{message}");
+    run_desktop_scenario(&settings, "exercise-recovery", true, root.path(), &logs);
     assert_eq!(
         store.load_draft(healthy.id).unwrap().name,
         "Healthy configuration updated"

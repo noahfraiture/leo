@@ -36,7 +36,7 @@ fn desktop_capture_rehearsal() {
     let path = write_desktop_settings(
         settings.path(),
         &data,
-        [address_1, address_2],
+        &[address_1, address_2],
         5,
         "local-rehearsal",
         "local-rehearsal",
@@ -48,11 +48,7 @@ fn desktop_capture_rehearsal() {
         config["cameras"][0]["name"] = json!("Physical Axis");
         fs::write(&path, serde_json::to_vec_pretty(&config).unwrap()).unwrap();
     }
-    let ready = root.join("driver-ready");
-    let result = root.join("driver-result");
-    let mut app = start_desktop_app(&path, &ready, &result, "recording-rehearsal", true, &logs);
-    let message = wait_for_desktop_result(&mut app, &ready, &result);
-    assert!(message.starts_with("ok\n"), "{message}");
+    run_desktop_scenario(&path, "recording-rehearsal", true, &root, &logs);
     if let Some(camera) = &mut camera_1 {
         assert!(camera.stop(SHUTDOWN_TIMEOUT).success());
     }

@@ -45,7 +45,7 @@ unsafe extern "C" {
 pub fn write_desktop_settings(
     directory: &Path,
     data_root: &Path,
-    camera_addresses: [SocketAddr; 2],
+    camera_addresses: &[SocketAddr],
     analysis_frame_sets_per_prompt: usize,
     api_key: &str,
     model: &str,
@@ -60,7 +60,7 @@ pub fn write_desktop_settings(
         "data root must be an existing absolute directory"
     );
     let cameras = camera_addresses
-        .into_iter()
+        .iter()
         .enumerate()
         .map(|(index, address)| {
             let id = index + 1;
@@ -72,9 +72,11 @@ pub fn write_desktop_settings(
             })
         })
         .collect::<Vec<_>>();
+    // Camera-free scenarios retain the ID watermark of the standard two-camera fixture.
+    let next_camera_id = cameras.len().max(2) + 1;
     let settings = json!({
         "schemaVersion": 6,
-        "nextCameraId": 3,
+        "nextCameraId": next_camera_id,
         "cameras": cameras,
         "dataRoot": data_root,
         "recorderTimeoutSecs": 10,
@@ -212,7 +214,7 @@ pub fn start_camera_with_control(
     (rtsp_address, http_address, camera)
 }
 
-pub fn start_desktop_app(
+fn start_desktop_app(
     settings_path: &Path,
     driver_ready: &Path,
     driver_result: &Path,
@@ -253,23 +255,31 @@ pub fn start_desktop_app(
     ProcessGuard::spawn("desktop app", &mut command, logs)
 }
 
-pub fn wait_for_desktop_result(
-    app: &mut ProcessGuard,
-    driver_ready: &Path,
-    driver_result: &Path,
+/// Run the native driver through shutdown and return the payload of its success record.
+pub fn run_desktop_scenario(
+    settings: &Path,
+    scenario: &str,
+    uses_mock_provider: bool,
+    driver_directory: &Path,
+    logs: &Path,
 ) -> String {
-    wait_for_file(
-        app,
-        driver_ready,
-        DRIVER_READY_TIMEOUT,
-        "desktop E2E driver",
+    let ready = driver_directory.join("driver-ready");
+    let result = driver_directory.join("driver-result");
+    let mut app = start_desktop_app(
+        settings,
+        &ready,
+        &result,
+        scenario,
+        uses_mock_provider,
+        logs,
     );
+    wait_for_file(&mut app, &ready, DRIVER_READY_TIMEOUT, "desktop E2E driver");
     let timeout = if env::var("LEO_DESKTOP_E2E_REHEARSAL").as_deref() == Ok("1") {
         Duration::from_secs(1200)
     } else {
         E2E_TIMEOUT
     };
-    wait_for_file(app, driver_result, timeout, "desktop E2E result");
+    wait_for_file(&mut app, &result, timeout, "desktop E2E result");
     let status = app
         .wait_until(SHUTDOWN_TIMEOUT)
         .expect("wait for desktop app")
@@ -280,7 +290,11 @@ pub fn wait_for_desktop_result(
         app.diagnostics()
     );
     app.assert_process_group_exited(SHUTDOWN_TIMEOUT);
-    fs::read_to_string(driver_result).expect("read desktop E2E result")
+    let message = fs::read_to_string(result).expect("read desktop E2E result");
+    message
+        .strip_prefix("ok\n")
+        .unwrap_or_else(|| panic!("{message}\n{}", app.diagnostics()))
+        .to_owned()
 }
 
 fn reserve_addresses() -> (SocketAddr, SocketAddr) {

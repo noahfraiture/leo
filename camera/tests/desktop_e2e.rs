@@ -35,8 +35,7 @@ mod settings;
 use support::{
     MockOpenAi, ProcessGuard, SHUTDOWN_TIMEOUT, fixture, process_group_exists,
     read_application_log, real_openai_root, redacted_requests, request_contains_camera_frame,
-    required_environment, start_camera, start_desktop_app, wait_for_desktop_result,
-    write_desktop_settings,
+    required_environment, run_desktop_scenario, start_camera, write_desktop_settings,
 };
 
 const COMPLETE_ANALYSIS_SCENARIO: &str = "complete-analysis";
@@ -274,20 +273,14 @@ fn record_and_analyze(
     let settings = write_desktop_settings(
         settings_directory.path(),
         &data,
-        [address_1, address_2],
+        &[address_1, address_2],
         frame_sets_per_prompt,
         &api_key,
         &model,
         base_url.as_deref(),
     );
-    let ready = root.join("driver-ready");
-    let result = root.join("driver-result");
-    let mut app = start_desktop_app(&settings, &ready, &result, scenario, mock.is_some(), &logs);
-    let result = wait_for_desktop_result(&mut app, &ready, &result);
-    let report = result
-        .strip_prefix("ok\n")
-        .unwrap_or_else(|| panic!("{result}\n{}", app.diagnostics()));
-    let report = serde_json::from_str(report).expect("read desktop review report");
+    let report = run_desktop_scenario(&settings, scenario, mock.is_some(), &root, &logs);
+    let report = serde_json::from_str(&report).expect("read desktop review report");
 
     for camera in [&mut camera_1, &mut camera_2] {
         assert!(
@@ -355,7 +348,7 @@ fn desktop_recording_remains_usable_without_preview() {
     let settings_path = write_desktop_settings(
         settings_directory.path(),
         &data_root,
-        [camera_1_rtsp, camera_2_rtsp],
+        &[camera_1_rtsp, camera_2_rtsp],
         DEFAULT_FRAME_SETS_PER_PROMPT,
         "local-e2e-key",
         "local-e2e-model",
@@ -373,22 +366,16 @@ fn desktop_recording_remains_usable_without_preview() {
     }
     fs::write(&settings_path, serde_json::to_vec(&settings).unwrap()).unwrap();
 
-    let driver_ready = root.path().join("driver-ready");
-    let driver_result = root.path().join("driver-result");
-    let mut app = start_desktop_app(
+    let report = run_desktop_scenario(
         &settings_path,
-        &driver_ready,
-        &driver_result,
         RECORD_WITHOUT_PREVIEW_SCENARIO,
         true,
+        root.path(),
         &logs,
     );
-    let result = wait_for_desktop_result(&mut app, &driver_ready, &driver_result);
     assert_eq!(
-        result,
-        "ok\nrecording continued across metadata failure and a second session",
-        "{}",
-        app.diagnostics()
+        report,
+        "recording continued across metadata failure and a second session"
     );
 
     let camera_1_status = camera_1.stop(SHUTDOWN_TIMEOUT);
@@ -463,13 +450,14 @@ fn desktop_settings_file_is_strict_private_and_complete() {
     let camera_addresses = [
         "127.0.0.1:8554".parse().expect("parse camera 1 address"),
         "127.0.0.1:8555".parse().expect("parse camera 2 address"),
+        "127.0.0.1:8556".parse().expect("parse camera 3 address"),
     ];
     let mock_base_url = "http://127.0.0.1:3000/v1";
 
     let path = write_desktop_settings(
         settings_directory.path(),
         &data_root,
-        camera_addresses,
+        &camera_addresses,
         DEFAULT_FRAME_SETS_PER_PROMPT,
         "local-e2e-key",
         "local-e2e-model",
@@ -480,7 +468,8 @@ fn desktop_settings_file_is_strict_private_and_complete() {
     assert!(bytes.ends_with(b"\n"), "settings should end with a newline");
     let settings: Value = serde_json::from_slice(&bytes).expect("parse desktop settings");
     assert_eq!(settings["schemaVersion"], 6);
-    assert_eq!(settings["cameras"].as_array().unwrap().len(), 2);
+    assert_eq!(settings["cameras"].as_array().unwrap().len(), 3);
+    assert_eq!(settings["nextCameraId"], 4);
     assert_eq!(settings["workflow"], json!({"preset": "standard"}));
     assert!(!String::from_utf8_lossy(&bytes).contains("local-e2e-key"));
     assert!(
