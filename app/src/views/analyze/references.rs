@@ -1,7 +1,6 @@
-use super::labels::timestamp;
 use crate::{
     analysis::{self, AnalysisContext},
-    components::{PhotoSource, ReferencePhoto, play_reference_clip},
+    components::{PhotoSource, ReferenceClipButton, ReferencePhoto},
     media::MediaRegistry,
 };
 use dioxus::prelude::*;
@@ -59,6 +58,7 @@ pub fn InstructorReferences(session_id: Uuid, run_id: Uuid, criterion_id: Uuid) 
                         id: video_id.clone(),
                         src: url.clone(),
                         controls: true,
+                        playsinline: true,
                         onerror: {
                             let failed_url = url.clone();
                             let mut state = context.state;
@@ -77,14 +77,11 @@ pub fn InstructorReferences(session_id: Uuid, run_id: Uuid, criterion_id: Uuid) 
                     }
                     div { class: "mt-2 flex flex-wrap gap-2",
                         for clip in clips {
-                            button {
-                                class: "btn btn-outline btn-sm",
-                                onclick: {
-                                    let id = video_id.clone();
-                                    let (a, b) = (clip.start_ms, clip.end_ms);
-                                    move |_| play_reference_clip(id.clone(), a, b)
-                                },
-                                "Play {timestamp(clip.start_ms)} – {timestamp(clip.end_ms)}"
+                            ReferenceClipButton {
+                                key: "{clip.start_ms}-{clip.end_ms}",
+                                video_id: video_id.clone(),
+                                start_ms: clip.start_ms,
+                                end_ms: clip.end_ms,
                             }
                         }
                     }

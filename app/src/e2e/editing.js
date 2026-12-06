@@ -33,19 +33,45 @@ const prepareAndReviewExercise = async () => {
         await waitFor(() => document.body.innerText.includes(time === 0.5 ? "0:00.500" : "0:01.500"), "displayed clip boundary");
     }
     button("Attach clip").click();
-    const play = await waitFor(() => Array.from(references().querySelectorAll("button"))
-        .find(el => el.textContent.trim() === "Play example"), "attached clip on selected checkpoint");
+    const play = await waitFor(() => references().querySelector("button[aria-controls]"), "attached clip on selected checkpoint");
+    const action = () => play.querySelector("[data-clip-action]").textContent;
+    const playClip = () => new Promise(resolve => {
+        video.addEventListener("play", () => resolve(video.currentTime), {once: true});
+        play.click();
+    });
+    const waitForPlayback = (condition, description) => waitFor(() => {
+        if (condition()) return true;
+        // WebKit can pause a playing video when another window covers the desktop test.
+        // Resume an interruption before the clip end. A stop at its boundary must remain observable.
+        if (document.hidden && video.paused && video.currentTime < 1.5) void video.play();
+        return false;
+    }, description);
+    if (await playClip() >= 1.4 || action() !== "Pause") throw new Error("The example did not play from its start");
     play.click();
-    await waitFor(() => !video.paused, "example playback");
-    await waitFor(() => video.paused && Math.abs(video.currentTime - 1.5) < 0.06, "clip ending at its marked boundary");
-    play.click();
-    await waitFor(() => !video.paused && video.currentTime < 1.4, "example replay");
+    await waitFor(() => video.paused && action() === "Resume", "pause example with the same button");
+    video.currentTime = 1;
+    await waitFor(() => !video.seeking && video.currentTime === 1, "scrub to the middle of the paused clip");
+    await sleep(250);
+    if (!video.paused || video.currentTime !== 1) throw new Error("Paused example kept playing");
+    if (await playClip() < 0.95) throw new Error("Resuming the example rewound it");
+    video.pause();
+    await waitFor(() => action() === "Resume", "native pause reflected on the clip button");
+    await video.play();
+    await waitForPlayback(() => video.paused && action() === "Play" && Math.abs(video.currentTime - 1.5) < 0.06,
+        "native resume still stops at the clip boundary");
+    if (await playClip() >= 1.4) throw new Error("Replaying the example did not return to its start");
     video.pause();
     video.currentTime = 3;
     await waitFor(() => !video.seeking && video.paused && Math.abs(video.currentTime - 3) < 0.06,
         "scrubbing outside a paused preview to mark a new clip");
     button("Set start here").click();
     await waitFor(() => document.body.innerText.includes("0:03.000 – …"), "new mark outside the previous clip");
+    await playClip();
+    video.pause();
+    await selectCheckpoint("Place the sample", "Place the sample in the marked case.");
+    await video.play();
+    await waitForPlayback(() => video.currentTime > 1.65, "the full demonstration runs past the deselected clip");
+    video.pause();
     (await waitFor(() => enabled("exercise-check-ambiguity"), "ambiguity check")).click();
     const first = await waitFor(() => Array.from(document.querySelectorAll("[data-checkpoint]")).find(el => el.innerText.includes("Clarification")), "checkpoint with a question");
     first.click();

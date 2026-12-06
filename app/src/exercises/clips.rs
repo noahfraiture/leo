@@ -4,7 +4,7 @@ use super::{
     state::ExerciseContext,
     tasks,
 };
-use crate::{components::play_reference_clip, media::timestamp};
+use crate::{components::ReferenceClipButton, media::timestamp};
 use backend::exercise::{DemonstrationClip, DemonstrationVideo};
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -104,15 +104,11 @@ pub fn CheckpointClips(exercise_id: Uuid, criterion: Uuid) -> Element {
                         let (a, b) = (clip.start_ms, clip.end_ms);
                         let video_id = demo.video.id;
                         rsx! {
-                            div { key: "{a}-{b}", class: "flex flex-wrap items-center gap-2 text-sm",
-                                span { class: "mr-auto font-mono", "{timestamp(a)} – {timestamp(b)}" }
-                                button {
-                                    class: "btn btn-outline btn-xs",
-                                    onclick: move |_| {
-                                        focus_demonstration();
-                                        play_reference_clip(format!("demonstration-{video_id}"), a, b);
-                                    },
-                                    "Play example"
+                            div { key: "{a}-{b}", class: "flex flex-wrap items-center justify-between gap-2 text-sm",
+                                ReferenceClipButton {
+                                    video_id: format!("demonstration-{video_id}"),
+                                    start_ms: a,
+                                    end_ms: b,
                                 }
                                 button {
                                     class: "btn btn-ghost btn-xs",
