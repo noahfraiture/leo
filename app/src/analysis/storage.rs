@@ -13,11 +13,10 @@ pub fn load_session(
     directory: PathBuf,
     refresh: bool,
 ) {
-    let Some((id, generations)) =
-        context
-            .state
-            .write()
-            .begin_history_load(session_id, directory.clone(), refresh)
+    let Some(id) = context
+        .state
+        .write()
+        .begin_history_load(session_id, directory.clone(), refresh)
     else {
         return;
     };
@@ -28,6 +27,6 @@ pub fn load_session(
         let result = result
             .map_err(|_| "Could not load analysis history.".to_owned())
             .and_then(|result| result.map_err(|error| error.to_string()));
-        page.finish_history_load(session_id, id, result, &generations);
+        page.finish_history_load(session_id, id, result);
     });
 }

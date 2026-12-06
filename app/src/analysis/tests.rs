@@ -5,6 +5,28 @@ use backend::analysis::{
 };
 use uuid::Uuid;
 
+fn begin_refresh(page: &mut AnalysisPageState, session_id: Uuid) -> Uuid {
+    let directory = page
+        .sessions
+        .get(&session_id)
+        .map(|s| s.directory.clone())
+        .unwrap_or_default();
+    page.begin_history_load(session_id, directory, true)
+        .unwrap()
+}
+
+fn refresh(page: &mut AnalysisPageState, session_id: Uuid, history: RunHistory) {
+    let id = begin_refresh(page, session_id);
+    page.finish_history_load(session_id, id, Ok(history));
+}
+
+fn history_with(run: backend::analysis::RunSnapshot) -> RunHistory {
+    RunHistory {
+        runs: vec![run],
+        ..Default::default()
+    }
+}
+
 #[test]
 fn loaded_assessment_editor_uses_only_the_current_saved_decision() {
     for (stage, changed_result) in [
@@ -67,7 +89,7 @@ fn history_refresh_updates_a_pristine_overall_assessment() {
             basis,
             created_utc_ms: 5,
         });
-    page.apply_history_snapshot(snapshot, Some(0));
+    refresh(&mut page, session, history_with(snapshot));
     let entry = &page.sessions[&session].runs[&run];
     let displayed = entry.assessment_draft().unwrap();
     assert_eq!(displayed.outcome, StudentOutcome::Pass);
@@ -100,7 +122,7 @@ fn refresh_preserves_an_unsaved_overall_edit_with_its_original_version() {
             basis: snapshot.assessment_basis().unwrap(),
             created_utc_ms: 5,
         });
-    page.apply_history_snapshot(snapshot, Some(0));
+    refresh(&mut page, session, history_with(snapshot));
     let entry = page
         .sessions
         .get_mut(&session)
@@ -166,16 +188,16 @@ fn another_recordings_history_cannot_import_corrections_into_its_cached_review()
     let mut page = AnalysisPageState::default();
     page.apply_snapshot(original.clone());
 
-    page.apply_history(
+    refresh(
+        &mut page,
         selected_session,
-        Ok(RunHistory {
+        RunHistory {
             runs: vec![
                 test_snapshot(selected_session, selected_run, RunStage::Ready),
                 foreign,
             ],
             archived: Vec::new(),
-        }),
-        &Default::default(),
+        },
     );
 
     assert_eq!(page.sessions[&selected_session].runs.len(), 1);
@@ -199,15 +221,45 @@ fn delayed_history_refresh_cannot_replace_newer_live_progress() {
     let older = test_snapshot(session_id, run_id, RunStage::Scanning);
     let mut page = AnalysisPageState::default();
     page.apply_snapshot(older.clone());
-    let generation = page.sessions[&session_id].runs[&run_id].snapshot_generation;
+    let read = begin_refresh(&mut page, session_id);
     page.apply_snapshot(test_snapshot(session_id, run_id, RunStage::Ready));
-    page.apply_history_snapshot(older, Some(generation));
+    page.finish_history_load(session_id, read, Ok(history_with(older)));
     assert_eq!(
         page.sessions[&session_id].runs[&run_id]
             .snapshot
             .checkpoint
             .stage,
         RunStage::Ready
+    );
+}
+
+#[test]
+fn a_review_saved_during_history_loading_survives_the_older_disk_result() {
+    let session_id = Uuid::new_v4();
+    let run_id = Uuid::new_v4();
+    let earlier = test_snapshot(session_id, run_id, RunStage::Ready);
+    let assessment = StudentAssessment {
+        basis: earlier.assessment_basis().unwrap(),
+        outcome: StudentOutcome::Pass,
+        note: "Confirmed in footage".into(),
+        created_utc_ms: 10,
+    };
+    let mut saved = earlier.clone();
+    saved.operator_review.assessments.push(assessment.clone());
+
+    let mut page = AnalysisPageState::default();
+    page.apply_snapshot(earlier.clone());
+    let read = begin_refresh(&mut page, session_id);
+    page.sessions
+        .get_mut(&session_id)
+        .unwrap()
+        .finish_review(run_id, None, Ok(saved));
+    page.finish_history_load(session_id, read, Ok(history_with(earlier)));
+
+    let entry = &page.sessions[&session_id].runs[&run_id];
+    assert_eq!(
+        entry.snapshot.current_student_assessment(),
+        Some(&assessment)
     );
 }
 
@@ -231,7 +283,7 @@ fn surviving_recording_copy_reloads_history_and_preserves_unsaved_review() {
         draft.comment = "Unsaved review".into()
     });
 
-    let (id, generations) = page
+    let id = page
         .begin_history_load(session_id, "/backup".into(), false)
         .unwrap();
 
@@ -247,7 +299,6 @@ fn surviving_recording_copy_reloads_history_and_preserves_unsaved_review() {
             runs: vec![snapshot],
             archived: Vec::new(),
         }),
-        &generations,
     );
     let session = &page.sessions[&session_id];
     assert!(session.loaded);
@@ -300,7 +351,7 @@ fn surviving_copy_does_not_inherit_reviews_saved_only_in_the_original_folder() {
     let session = page.sessions.get_mut(&session_id).unwrap();
     session.directory = "/original".into();
     session.loaded = true;
-    let (id, generations) = page
+    let id = page
         .begin_history_load(session_id, "/backup".into(), false)
         .unwrap();
 
@@ -311,7 +362,6 @@ fn surviving_copy_does_not_inherit_reviews_saved_only_in_the_original_folder() {
             runs: vec![backup.clone()],
             archived: Vec::new(),
         }),
-        &generations,
     );
 
     assert_eq!(
@@ -333,10 +383,10 @@ fn an_old_folder_read_cannot_publish_after_history_moves_to_another_folder() {
     let session_id = Uuid::new_v4();
     let run_id = Uuid::new_v4();
     let mut page = AnalysisPageState::default();
-    let (old_id, old_generations) = page
+    let old_id = page
         .begin_history_load(session_id, "/original".into(), false)
         .unwrap();
-    let (new_id, new_generations) = page
+    let new_id = page
         .begin_history_load(session_id, "/backup".into(), false)
         .unwrap();
 
@@ -347,18 +397,12 @@ fn an_old_folder_read_cannot_publish_after_history_moves_to_another_folder() {
             runs: vec![test_snapshot(session_id, run_id, RunStage::Ready)],
             archived: Vec::new(),
         }),
-        &old_generations,
     );
 
     assert!(page.sessions[&session_id].runs.is_empty());
-    assert!(page.sessions[&session_id].loading);
-    page.finish_history_load(
-        session_id,
-        new_id,
-        Ok(RunHistory::default()),
-        &new_generations,
-    );
-    assert!(!page.sessions[&session_id].loading);
+    assert!(page.sessions[&session_id].is_loading());
+    page.finish_history_load(session_id, new_id, Ok(RunHistory::default()));
+    assert!(!page.sessions[&session_id].is_loading());
     assert!(page.sessions[&session_id].loaded);
 }
 
@@ -401,26 +445,11 @@ fn refreshing_an_open_new_analysis_form_keeps_it_selected() {
     let run_id = Uuid::new_v4();
     let snapshot = test_snapshot(session_id, run_id, RunStage::Ready);
     let mut page = AnalysisPageState::default();
-    page.apply_history(
-        session_id,
-        Ok(RunHistory {
-            runs: vec![snapshot.clone()],
-            archived: vec![],
-        }),
-        &Default::default(),
-    );
+    refresh(&mut page, session_id, history_with(snapshot.clone()));
     let session = page.sessions.get_mut(&session_id).unwrap();
     assert_eq!(session.selected_run_id, Some(run_id));
     session.selected_run_id = None;
-    let generations = [(run_id, session.runs[&run_id].snapshot_generation)].into();
-    page.apply_history(
-        session_id,
-        Ok(RunHistory {
-            runs: vec![snapshot],
-            archived: vec![],
-        }),
-        &generations,
-    );
+    refresh(&mut page, session_id, history_with(snapshot));
     assert_eq!(page.sessions[&session_id].selected_run_id, None);
 }
 
@@ -440,21 +469,19 @@ fn unreadable_history_hides_the_cached_run_but_preserves_unsaved_review() {
     page.edit_checkpoint(session_id, run_id, criterion_id, &basis, |draft| {
         draft.comment = "An unsaved review note".into();
     });
-    let generation = page.sessions[&session_id].runs[&run_id].snapshot_generation;
-    let generations = [(run_id, generation)].into();
     let archived = ArchivedRun {
         id: run_id,
         message: "The saved run cannot be read".into(),
         ..Default::default()
     };
 
-    page.apply_history(
+    refresh(
+        &mut page,
         session_id,
-        Ok(RunHistory {
+        RunHistory {
             runs: Vec::new(),
             archived: vec![archived.clone()],
-        }),
-        &generations,
+        },
     );
 
     let session = &page.sessions[&session_id];
@@ -466,14 +493,7 @@ fn unreadable_history_hides_the_cached_run_but_preserves_unsaved_review() {
         "An unsaved review note"
     );
 
-    page.apply_history(
-        session_id,
-        Ok(RunHistory {
-            runs: vec![original],
-            archived: Vec::new(),
-        }),
-        &generations,
-    );
+    refresh(&mut page, session_id, history_with(original));
     assert!(page.sessions[&session_id].runs[&run_id].available);
     assert_eq!(page.sessions[&session_id].selected_run_id, Some(run_id));
     assert_eq!(
@@ -490,14 +510,10 @@ fn a_history_read_started_before_live_progress_cannot_hide_the_updated_run() {
     let run_id = Uuid::new_v4();
     let mut page = AnalysisPageState::default();
     page.apply_snapshot(test_snapshot(session_id, run_id, RunStage::Scanning));
-    let generation = page.sessions[&session_id].runs[&run_id].snapshot_generation;
+    let read = begin_refresh(&mut page, session_id);
     page.apply_snapshot(test_snapshot(session_id, run_id, RunStage::Ready));
 
-    page.apply_history(
-        session_id,
-        Ok(RunHistory::default()),
-        &[(run_id, generation)].into(),
-    );
+    page.finish_history_load(session_id, read, Ok(RunHistory::default()));
 
     assert!(page.sessions[&session_id].runs[&run_id].available);
     assert_eq!(page.sessions[&session_id].selected_run_id, Some(run_id));
@@ -509,7 +525,7 @@ fn a_history_refresh_cannot_hide_the_active_run_between_progress_callbacks() {
     let run_id = Uuid::new_v4();
     let mut page = AnalysisPageState::default();
     page.apply_snapshot(test_snapshot(session_id, run_id, RunStage::Scanning));
-    let generation = page.sessions[&session_id].runs[&run_id].snapshot_generation;
+    let read = begin_refresh(&mut page, session_id);
     page.active = Some(ActiveRun {
         token: Uuid::new_v4(),
         session_id,
@@ -517,11 +533,7 @@ fn a_history_refresh_cannot_hide_the_active_run_between_progress_callbacks() {
         pause: Default::default(),
     });
 
-    page.apply_history(
-        session_id,
-        Ok(RunHistory::default()),
-        &[(run_id, generation)].into(),
-    );
+    page.finish_history_load(session_id, read, Ok(RunHistory::default()));
 
     assert!(page.sessions[&session_id].runs[&run_id].available);
 }

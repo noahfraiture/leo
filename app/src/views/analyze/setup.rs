@@ -26,7 +26,7 @@ pub fn RunSetup(session_id: Uuid) -> Element {
         .read()
         .sessions
         .get(&session_id)
-        .is_some_and(|session| session.loading);
+        .is_some_and(|session| session.is_loading());
     let active = gate
         .active
         .read()

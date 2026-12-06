@@ -220,17 +220,7 @@ fn recording_summary(
     else {
         return saved;
     };
-    let latest = session
-        .runs
-        .values()
-        .filter(|entry| entry.available)
-        .max_by_key(|entry| {
-            (
-                entry.snapshot.inputs.created_utc_ms,
-                entry.snapshot.inputs.id,
-            )
-        });
-    let mut summary = match latest {
+    let mut summary = match session.latest_available_run() {
         Some(entry) => RecordingSummary::from(InboxRun::from(&entry.snapshot)),
         None if !session.archived.is_empty() => RecordingSummary::without_run("Needs attention"),
         None if session.loaded => RecordingSummary::without_run("Not analyzed"),

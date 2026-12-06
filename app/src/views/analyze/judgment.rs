@@ -20,7 +20,7 @@ pub fn JudgmentEditor(session_id: Uuid, run_id: Uuid, criterion_id: Uuid) -> Ele
         return rsx! {};
     };
     let stale = entry.snapshot.criterion_basis(criterion_id).as_ref().ok() != Some(&draft.basis);
-    let disabled = entry.saving_review || stale || session.loading;
+    let disabled = entry.saving_review || stale || session.is_loading();
     let reviewed = entry.snapshot.is_reviewed(criterion_id);
     let last = !entry
         .snapshot

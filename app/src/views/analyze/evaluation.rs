@@ -82,7 +82,7 @@ fn SelectedRecording(
                     .and_then(|id| session.runs.get(&id))
                     .filter(|entry| entry.available && session.directory == directory)
                     .map(|entry| entry.snapshot.inputs.exercise.name.clone()),
-                session.loading,
+                session.is_loading(),
                 session.error.clone(),
                 session.directory == directory,
             )

@@ -64,12 +64,14 @@ fn save(
         let Some(session) = page.sessions.get_mut(&session_id) else {
             return;
         };
+        if session.is_loading() {
+            return;
+        }
         let Some(entry) = session.runs.get_mut(&run_id) else {
             return;
         };
         if entry.saving_review
             || !entry.available
-            || session.loading
             || entry.snapshot.checkpoint.stage != backend::analysis::RunStage::Ready
         {
             return;
@@ -83,25 +85,8 @@ fn save(
             .await
             .map_err(|_| "The review could not be saved.".to_string())
             .and_then(|result| result.map_err(|error| error.to_string()));
-        let mut page = context.state.write();
-        if let Some(entry) = page
-            .sessions
-            .get_mut(&session_id)
-            .and_then(|session| session.runs.get_mut(&run_id))
-        {
-            entry.saving_review = false;
-            match result {
-                Ok(updated) => {
-                    entry.snapshot.operator_review = updated.operator_review;
-                    entry.snapshot_generation = entry.snapshot_generation.wrapping_add(1);
-                    if let Some(criterion_id) = checkpoint {
-                        entry.finish_checkpoint(criterion_id);
-                    } else {
-                        entry.assessment_edit = None;
-                    }
-                }
-                Err(error) => entry.review_error = Some(error),
-            }
+        if let Some(session) = context.state.write().sessions.get_mut(&session_id) {
+            session.finish_review(run_id, checkpoint, result);
         }
     });
 }

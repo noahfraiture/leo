@@ -36,7 +36,7 @@ pub fn OverallAssessment(session_id: Uuid, run_id: Uuid) -> Element {
         || entry.saving_review
         || !entry.drafts.is_empty()
         || entry.assessment_draft_is_saved()
-        || session.loading;
+        || session.is_loading();
     rsx! {
         section {
             class: "panel bg-transparent",

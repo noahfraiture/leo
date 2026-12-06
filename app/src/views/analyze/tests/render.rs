@@ -256,7 +256,11 @@ fn unreadable_history_never_offers_cached_results_as_available() {
         let mut run = test_snapshot(session_id, run_id, RunStage::Ready);
         run.inputs.exercise.name = "Cached result must stay hidden".into();
         let mut harness = prepared(session_id, Some(run));
-        let generation = harness.analysis.sessions[&session_id].runs[&run_id].snapshot_generation;
+        let directory = harness.analysis.sessions[&session_id].directory.clone();
+        let read = harness
+            .analysis
+            .begin_history_load(session_id, directory, true)
+            .unwrap();
         let error = "The saved run cannot be read.";
         let history = if whole_read_failed {
             Err(error.into())
@@ -273,7 +277,7 @@ fn unreadable_history_never_offers_cached_results_as_available() {
         };
         harness
             .analysis
-            .apply_history(session_id, history, &[(run_id, generation)].into());
+            .finish_history_load(session_id, read, history);
 
         let html = render_recording(harness);
 
@@ -316,7 +320,11 @@ fn history_refresh_keeps_results_visible_but_waits_before_model_actions() {
             .apply_snapshot(test_snapshot(session_id, run_id, stage));
         let session = harness.analysis.sessions.get_mut(&session_id).unwrap();
         session.selected_run_id = Some(run_id);
-        session.loading = true;
+        let directory = session.directory.clone();
+        harness
+            .analysis
+            .begin_history_load(session_id, directory, true)
+            .unwrap();
 
         let html = render_recording(harness);
 

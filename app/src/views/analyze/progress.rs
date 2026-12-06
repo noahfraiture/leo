@@ -27,13 +27,16 @@ pub fn RunProgress(session_id: Uuid, run_id: Uuid) -> Element {
         .filter(|_| current)
         .and_then(|activity| activity.detail.clone());
     let busy = gate.active.read().is_some();
-    let session = page.sessions.get(&session_id);
-    let disabled = busy
-        || !matches!(operator.read().session, SessionRunState::Idle)
-        || session.is_none_or(|s| s.loading || s.runs.get(&run_id).is_none_or(|r| r.saving_review));
-    let Some(entry) = session.and_then(|s| s.runs.get(&run_id)) else {
+    let Some(session) = page.sessions.get(&session_id) else {
         return rsx! {};
     };
+    let Some(entry) = session.runs.get(&run_id) else {
+        return rsx! {};
+    };
+    let disabled = busy
+        || !matches!(operator.read().session, SessionRunState::Idle)
+        || session.is_loading()
+        || entry.saving_review;
     let checkpoint = &entry.snapshot.checkpoint;
     let total = checkpoint.jobs.len();
     let complete = checkpoint

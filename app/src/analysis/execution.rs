@@ -198,7 +198,7 @@ fn selected_directory(
                 .into(),
         );
     }
-    if session.is_some_and(|session| session.loading) {
+    if session.is_some_and(|session| session.is_loading()) {
         return Err("Wait for this recording's saved history to finish loading.".into());
     }
     if session.and_then(|session| session.selected_run_id) != run_id {
