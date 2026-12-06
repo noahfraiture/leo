@@ -17,21 +17,11 @@ pub struct SettingsContext {
 pub struct SettingsDraft {
     pub schema_version: u32,
     pub next_camera_id: u32,
-    pub cameras: Vec<CameraDraft>,
+    pub cameras: Vec<CameraSettings>,
     pub data_root: Option<PathBuf>,
     pub recorder_timeout_secs: String,
     pub workflow: crate::settings::WorkflowSettings,
     pub log_level: LogLevel,
-}
-
-/// Editable values for one stable camera ID.
-#[derive(Clone, PartialEq, Eq)]
-pub struct CameraDraft {
-    pub id: u32,
-    pub name: String,
-    pub rtsp_url: String,
-    pub control_url: Option<String>,
-    pub initially_included_in_analysis: bool,
 }
 
 /// A form field that can receive a sanitized validation message.
@@ -102,7 +92,7 @@ impl SettingsPageState {
             return None;
         };
         self.draft.next_camera_id = next_id;
-        self.draft.cameras.push(CameraDraft {
+        self.draft.cameras.push(CameraSettings {
             id,
             name: format!("Camera {id}"),
             rtsp_url: String::new(),
@@ -114,7 +104,7 @@ impl SettingsPageState {
     }
 
     /// Apply an edit by stable ID so a delayed input cannot change a replacement camera.
-    pub fn edit_camera(&mut self, id: u32, edit: impl FnOnce(&mut CameraDraft)) {
+    pub fn edit_camera(&mut self, id: u32, edit: impl FnOnce(&mut CameraSettings)) {
         if let Some(camera) = self.draft.cameras.iter_mut().find(|camera| camera.id == id) {
             edit(camera);
         }
@@ -152,18 +142,6 @@ impl SettingsPageState {
     /// Converts the current draft and returns every editable field error found.
     pub fn submission(&self) -> Result<Settings, HashMap<SettingsField, String>> {
         let mut errors = HashMap::new();
-        let cameras = self
-            .draft
-            .cameras
-            .iter()
-            .map(|camera| CameraSettings {
-                id: camera.id,
-                name: camera.name.clone(),
-                rtsp_url: camera.rtsp_url.clone(),
-                control_url: camera.control_url.clone(),
-                initially_included_in_analysis: camera.initially_included_in_analysis,
-            })
-            .collect();
         let recorder_timeout_secs = self
             .draft
             .recorder_timeout_secs
@@ -180,7 +158,7 @@ impl SettingsPageState {
         let settings = Settings {
             schema_version: self.draft.schema_version,
             next_camera_id: self.draft.next_camera_id,
-            cameras,
+            cameras: self.draft.cameras.clone(),
             data_root: self.draft.data_root.clone(),
             recorder_timeout_secs,
             log_level: self.draft.log_level,
@@ -250,17 +228,7 @@ impl From<Settings> for SettingsDraft {
         Self {
             schema_version: settings.schema_version,
             next_camera_id: settings.next_camera_id,
-            cameras: settings
-                .cameras
-                .into_iter()
-                .map(|camera| CameraDraft {
-                    id: camera.id,
-                    name: camera.name,
-                    rtsp_url: camera.rtsp_url,
-                    control_url: camera.control_url,
-                    initially_included_in_analysis: camera.initially_included_in_analysis,
-                })
-                .collect(),
+            cameras: settings.cameras,
             data_root: settings.data_root,
             recorder_timeout_secs: settings.recorder_timeout_secs.to_string(),
             log_level: settings.log_level,
