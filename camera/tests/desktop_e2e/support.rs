@@ -3,8 +3,8 @@
 use std::{
     env,
     fs::{self, File, OpenOptions},
-    io::{self, Read, Write},
-    net::{SocketAddr, TcpListener, TcpStream},
+    io::{self, Write},
+    net::{SocketAddr, TcpListener},
     os::unix::{
         fs::{OpenOptionsExt, PermissionsExt},
         process::CommandExt,
@@ -28,6 +28,8 @@ use axum::{
 };
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
+
+use super::fixture_camera::{camera_command, health_is_ok, reserve_addresses};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 const CAMERA_READY_TIMEOUT: Duration = Duration::from_secs(20);
@@ -127,14 +129,6 @@ pub fn required_environment(name: &str) -> String {
     value
 }
 
-pub fn fixture(name: &str) -> PathBuf {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("fixtures")
-        .join(name);
-    assert!(path.is_file(), "missing E2E fixture: {}", path.display());
-    path
-}
-
 /// Give the two local analysis cameras distinct, decodable test patterns.
 pub fn analysis_fixtures(directory: &Path) -> [PathBuf; 2] {
     ["smptebars", "testsrc2"].map(|pattern| {
@@ -198,14 +192,7 @@ pub fn start_camera_with_control(
     logs: &Path,
 ) -> (SocketAddr, SocketAddr, ProcessGuard) {
     let (http_address, rtsp_address) = reserve_addresses();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_camera"));
-    command
-        .args(["--address", &http_address.to_string()])
-        .args(["--rtsp-address", &rtsp_address.to_string()])
-        .args([
-            "--video",
-            fixture.to_str().expect("fixture path should be UTF-8"),
-        ]);
+    let mut command = camera_command(http_address, rtsp_address, fixture);
     for variable in ["OPENAI_API_KEY", "ANALYSIS_MODEL", "OPENAI_BASE_URL"] {
         command.env_remove(variable);
     }
@@ -297,15 +284,6 @@ pub fn run_desktop_scenario(
         .to_owned()
 }
 
-fn reserve_addresses() -> (SocketAddr, SocketAddr) {
-    let http = TcpListener::bind(("127.0.0.1", 0)).expect("reserve camera HTTP port");
-    let rtsp = TcpListener::bind(("127.0.0.1", 0)).expect("reserve camera RTSP port");
-    let http_address = http.local_addr().expect("read camera HTTP address");
-    let rtsp_address = rtsp.local_addr().expect("read camera RTSP address");
-    assert_ne!(http_address.port(), rtsp_address.port());
-    (http_address, rtsp_address)
-}
-
 fn wait_for_health(camera: &mut ProcessGuard, address: SocketAddr) {
     let deadline = Instant::now() + CAMERA_READY_TIMEOUT;
     loop {
@@ -327,20 +305,6 @@ fn wait_for_health(camera: &mut ProcessGuard, address: SocketAddr) {
         );
         thread::sleep(POLL_INTERVAL);
     }
-}
-
-fn health_is_ok(address: SocketAddr) -> io::Result<bool> {
-    let mut stream = TcpStream::connect_timeout(&address, Duration::from_millis(250))?;
-    stream.set_read_timeout(Some(Duration::from_millis(500)))?;
-    stream.set_write_timeout(Some(Duration::from_millis(500)))?;
-    write!(
-        stream,
-        "GET /health HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n"
-    )?;
-    let mut response = [0; 64];
-    let length = stream.read(&mut response)?;
-    Ok(response[..length].starts_with(b"HTTP/1.1 200")
-        || response[..length].starts_with(b"HTTP/1.0 200"))
 }
 
 pub fn wait_for_file(

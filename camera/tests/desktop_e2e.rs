@@ -11,6 +11,9 @@ use backend::{
 };
 use serde_json::{Value, json};
 
+#[path = "support/fixture_camera.rs"]
+mod fixture_camera;
+
 #[path = "support/zoom_fixture.rs"]
 mod zoom_fixture;
 
@@ -32,10 +35,11 @@ mod editing;
 #[path = "desktop_e2e/settings.rs"]
 mod settings;
 
+use fixture_camera::fixture;
 use support::{
-    MockOpenAi, ProcessGuard, SHUTDOWN_TIMEOUT, fixture, process_group_exists,
-    read_application_log, real_openai_root, redacted_requests, request_contains_camera_frame,
-    required_environment, run_desktop_scenario, start_camera, write_desktop_settings,
+    MockOpenAi, ProcessGuard, SHUTDOWN_TIMEOUT, process_group_exists, read_application_log,
+    real_openai_root, redacted_requests, request_contains_camera_frame, required_environment,
+    run_desktop_scenario, start_camera, write_desktop_settings,
 };
 
 const COMPLETE_ANALYSIS_SCENARIO: &str = "complete-analysis";

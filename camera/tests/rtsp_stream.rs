@@ -1,9 +1,8 @@
 #![cfg(unix)]
 
 use std::{
-    env, fs,
-    io::{self, Read, Write},
-    net::{SocketAddr, TcpListener, TcpStream},
+    env, fs, io,
+    net::{SocketAddr, TcpStream},
     os::unix::{fs::PermissionsExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
@@ -16,6 +15,11 @@ use backend::recording::{
     test_support,
 };
 use tempfile::NamedTempFile;
+
+#[path = "support/fixture_camera.rs"]
+mod fixture_camera;
+
+use fixture_camera::{camera_command, fixture, health_is_ok, reserve_addresses};
 
 #[path = "support/zoom_fixture.rs"]
 mod zoom_fixture;
@@ -60,12 +64,8 @@ fn sigint_during_rtsp_startup_cleans_up() {
     path.extend(env::split_paths(&env::var_os("PATH").unwrap_or_default()));
     let path = env::join_paths(path).expect("construct camera PATH");
     let (http_address, rtsp_address) = reserve_addresses();
-    let fixture = format!("{}/fixtures/default.mp4", env!("CARGO_MANIFEST_DIR"));
-    let mut command = Command::new(env!("CARGO_BIN_EXE_camera"));
+    let mut command = camera_command(http_address, rtsp_address, &fixture("default.mp4"));
     command
-        .args(["--address", &http_address.to_string()])
-        .args(["--rtsp-address", &rtsp_address.to_string()])
-        .args(["--video", &fixture])
         .env("PATH", path)
         .env("TMPDIR", &tmp)
         .env("FAKE_MEDIAMTX_STARTED", &started)
@@ -100,19 +100,7 @@ fn sigint_during_rtsp_startup_cleans_up() {
 #[ignore = "requires MediaMTX and FFprobe from the Nix development shell"]
 fn fixture_streams_h264_to_two_readers_and_stops_cleanly() {
     let (http_address, rtsp_address) = reserve_addresses();
-    let fixture = format!("{}/fixtures/default.mp4", env!("CARGO_MANIFEST_DIR"));
-    assert!(fs::metadata(&fixture).is_ok_and(|metadata| metadata.is_file()));
-
-    let mut command = Command::new(env!("CARGO_BIN_EXE_camera"));
-    command
-        .args(["--address", &http_address.to_string()])
-        .args(["--rtsp-address", &rtsp_address.to_string()])
-        .args(["--video", &fixture])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    let mut camera = ProcessGuard::spawn("camera", &mut command);
-
-    wait_for_health(&mut camera, http_address);
+    let mut camera = start_camera(http_address, rtsp_address, &fixture("default.mp4"));
 
     let url = format!("rtsp://{rtsp_address}/axis-media/media.amp");
     let mut readers = [
@@ -134,7 +122,7 @@ fn fixture_streams_h264_to_two_readers_and_stops_cleanly() {
 #[ignore = "requires MediaMTX, FFmpeg, and FFprobe from the Nix development shell"]
 async fn host_recorder_records_playable_mkv() {
     let (http_address, rtsp_address) = reserve_addresses();
-    let fixture = camera_fixture("salon-1.mp4");
+    let fixture = fixture("salon-1.mp4");
     let mut camera = start_camera(http_address, rtsp_address, &fixture);
     let recordings = tempfile::tempdir().expect("create recorder output directory");
     let recordings_root = create_recordings_root(recordings.path());
@@ -252,7 +240,7 @@ async fn host_recorder_starts_with_low_bitrate_video() {
 #[ignore = "requires MediaMTX, FFmpeg, and FFprobe from the Nix development shell"]
 async fn host_recorder_reconnects_into_a_second_segment() {
     let (http_address, rtsp_address) = reserve_addresses();
-    let fixture = camera_fixture("salon-2.mp4");
+    let fixture = fixture("salon-2.mp4");
     let mut camera = start_camera(http_address, rtsp_address, &fixture);
     let recordings = tempfile::tempdir().expect("create recorder output directory");
     let recordings_root = create_recordings_root(recordings.path());
@@ -373,33 +361,13 @@ async fn zoom_changes_only_the_selected_recording() {
     }
 }
 
-fn camera_fixture(name: &str) -> PathBuf {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("fixtures")
-        .join(name);
-    assert!(
-        fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()),
-        "missing camera fixture: {}",
-        path.display()
-    );
-    path
-}
-
 fn start_camera(
     http_address: SocketAddr,
     rtsp_address: SocketAddr,
     fixture: &Path,
 ) -> ProcessGuard {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_camera"));
-    command
-        .args(["--address", &http_address.to_string()])
-        .args(["--rtsp-address", &rtsp_address.to_string()])
-        .args([
-            "--video",
-            fixture.to_str().expect("fixture path should be UTF-8"),
-        ])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    let mut command = camera_command(http_address, rtsp_address, fixture);
+    command.stdout(Stdio::null()).stderr(Stdio::null());
     let mut camera = ProcessGuard::spawn("camera", &mut command);
     wait_for_health(&mut camera, http_address);
     camera
@@ -582,15 +550,6 @@ fn assert_recorded_processes_stopped(pids: &Path) {
     }
 }
 
-fn reserve_addresses() -> (SocketAddr, SocketAddr) {
-    let http = TcpListener::bind(("127.0.0.1", 0)).expect("reserve HTTP port");
-    let rtsp = TcpListener::bind(("127.0.0.1", 0)).expect("reserve RTSP port");
-    let http_address = http.local_addr().expect("read reserved HTTP address");
-    let rtsp_address = rtsp.local_addr().expect("read reserved RTSP address");
-    assert_ne!(http_address.port(), rtsp_address.port());
-    (http_address, rtsp_address)
-}
-
 fn wait_for_file(camera: &mut ProcessGuard, path: &Path, timeout: Duration) {
     let deadline = Instant::now() + timeout;
     loop {
@@ -639,21 +598,6 @@ fn wait_for_health(camera: &mut ProcessGuard, address: SocketAddr) {
         );
         thread::sleep(POLL_INTERVAL);
     }
-}
-
-fn health_is_ok(address: SocketAddr) -> io::Result<bool> {
-    let mut stream = TcpStream::connect_timeout(&address, Duration::from_millis(250))?;
-    stream.set_read_timeout(Some(Duration::from_millis(500)))?;
-    stream.set_write_timeout(Some(Duration::from_millis(500)))?;
-    write!(
-        stream,
-        "GET /health HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n"
-    )?;
-
-    let mut response = [0; 64];
-    let length = stream.read(&mut response)?;
-    Ok(response[..length].starts_with(b"HTTP/1.1 200")
-        || response[..length].starts_with(b"HTTP/1.0 200"))
 }
 
 struct Reader {
