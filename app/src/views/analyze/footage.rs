@@ -64,7 +64,9 @@ pub fn SynchronizedFootage(
                         key: "{camera}",
                         "data-footage-camera": "{camera}",
                         class: if enlarged().is_some_and(|other| other != camera) { "hidden" } else { "min-w-0" },
-                        div { class: "relative aspect-video overflow-hidden rounded-box bg-neutral text-neutral-content",
+                        div {
+                            "data-footage-surface": "",
+                            class: "relative aspect-video cursor-pointer overflow-hidden rounded-box bg-neutral text-neutral-content",
                             video {
                                 class: "absolute inset-0 h-full w-full object-contain",
                                 muted: true,
@@ -107,12 +109,12 @@ pub fn SynchronizedFootage(
                 p { class: "text-error", role: "alert", "{message}" }
             }
             div { class: "mt-2 flex flex-wrap items-center gap-3",
-                button {
+                input {
                     r#type: "button",
                     class: "btn btn-sm",
                     "data-transport": "play",
                     disabled: true,
-                    "Play"
+                    value: "Play",
                 }
                 input {
                     r#type: "range",

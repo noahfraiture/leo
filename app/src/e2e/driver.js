@@ -1,4 +1,7 @@
-const scenario = await dioxus.recv();
+const [scenario, stylesheet, hasNativeMouse] = await dioxus.recv();
+const style = document.createElement("style");
+style.textContent = stylesheet;
+document.head.append(style);
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 const waitFor = async (predicate, description, timeout = 30000) => {

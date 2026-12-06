@@ -15,6 +15,9 @@ use crate::{
     settings::SettingsStore,
 };
 
+#[cfg(target_os = "macos")]
+mod mouse;
+
 /// Launches the desktop against the E2E-owned settings file.
 pub fn launch(settings_path: PathBuf) {
     let default_data_root = settings_path
@@ -87,13 +90,31 @@ pub fn DesktopE2eDriver() -> Element {
                 DRIVER_SCRIPT
             );
             let mut driver = document::eval(&script);
-            let mut result = match driver.send(scenario) {
+            // Cargo test does not run dx's asset linker. Supply the same CSS the desktop bundle ships.
+            let stylesheet = fs::read_to_string(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/tailwind.css"),
+            )
+            .expect("generate the desktop stylesheet with just css before running the native E2E");
+            let mut result = match driver.send((scenario, stylesheet, cfg!(target_os = "macos"))) {
                 Ok(()) => driver
                     .recv::<String>()
                     .await
                     .unwrap_or_else(|error| format!("error: desktop E2E driver failed: {error}")),
                 Err(error) => format!("error: desktop E2E driver failed to start: {error}"),
             };
+            #[cfg(target_os = "macos")]
+            if result == "click-playback-control" && scenario == COMPLETE_ANALYSIS_SCENARIO {
+                result = match driver.recv::<[f64; 2]>().await {
+                    Ok(point) => match mouse::click(&desktop, point).await {
+                        Ok(()) => driver
+                            .recv::<String>()
+                            .await
+                            .unwrap_or_else(|e| format!("error: {e}")),
+                        Err(error) => format!("error: {error}"),
+                    },
+                    Err(error) => format!("error: no location for the playback control: {error}"),
+                };
+            }
             if result == "inject-metadata-failure" && scenario == RECORD_WITHOUT_PREVIEW_SCENARIO {
                 {
                     let mut state = operator.write();

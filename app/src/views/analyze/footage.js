@@ -8,6 +8,7 @@ const timeline = control("timeline"), clock = control("clock"), play = control("
 const retry = control("retry");
 const cameras = Array.from(root.querySelectorAll("[data-footage-camera]"), node => ({
     id: Number(node.dataset.footageCamera),
+    surface: node.querySelector("[data-footage-surface]"),
     video: node.querySelector("video"),
     status: node.querySelector("[data-camera-state]"),
     clip: null, playError: "", starting: false,
@@ -24,6 +25,12 @@ function listen(node, type, fn) {
 function timestamp(ms) {
     const s = Math.floor(ms / 1000);
     return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") + "." + String(Math.floor(ms % 1000)).padStart(3, "0");
+}
+// The transport owns its play state and button label. Clock ticks must preserve an in-progress press.
+function setPlaying(next) {
+    if (playing === next) return;
+    playing = next;
+    play.value = next ? "Pause" : "Play";
 }
 function wake() {
     if (!disposed && timer === null) timer = setTimeout(update, 0);
@@ -87,7 +94,7 @@ function update() {
     const now = performance.now();
     if (advancing) time = Math.min(config.durationMs, time + now - last);
     last = now;
-    if (time >= config.durationMs) playing = false;
+    if (time >= config.durationMs) setPlaying(false);
     // Keep the final recorded frame on screen when the transport reaches the exclusive session end.
     const position = Math.min(time, Math.max(0, config.durationMs - 1));
     const start = Math.floor(position / config.windowMs) * config.windowMs;
@@ -114,20 +121,19 @@ function update() {
     }
     timeline.value = String(Math.round(time));
     clock.value = timestamp(time) + " / " + timestamp(config.durationMs);
-    play.textContent = playing ? "Pause" : "Play";
     retry.hidden = failedCameras.length === 0;
     retry.disabled = loading !== null;
     if (playing) timer = setTimeout(update, 32);
 }
 function seek(ms) {
-    playing = false;
+    setPlaying(false);
     advancing = false;
     time = Math.max(0, Math.min(config.durationMs, ms));
     update();
 }
 function toggle() {
     if (!playing && time >= config.durationMs) seek(0);
-    playing = !playing;
+    setPlaying(!playing);
     update();
 }
 listen(play, "click", toggle);
@@ -137,12 +143,13 @@ listen(retry, "click", () => {
 });
 listen(timeline, "input", () => seek(Number(timeline.value)));
 listen(control("pin"), "click", () => {
-    playing = false;
+    setPlaying(false);
     update();
     dioxus.send({pin: Math.round(time)});
 });
 for (const camera of cameras) {
-    listen(camera.video, "click", toggle);
+    // A loading or unavailable-camera message can cover the video while the transport is running.
+    listen(camera.surface, "click", toggle);
     for (const event of ["loadedmetadata", "loadeddata", "canplay", "seeked", "error"]) {
         listen(camera.video, event, wake);
     }

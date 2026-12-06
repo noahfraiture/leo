@@ -251,7 +251,7 @@ The review workspace places clickable checkpoints beside synchronized camera foo
 
 ## End-To-End Coverage
 
-The recording scenarios drive the production desktop entry point and two fixture cameras through Start, Stop, analysis and recovery. The review scenario saves and reopens instructor judgments and verifies synchronized playback. Additional desktop scenarios cover editing and publishing a checkpoint with a clip, shared caption and clarification, exercise library recovery, and application settings.
+The recording scenarios drive the production desktop entry point and two fixture cameras through Start, Stop, analysis and recovery. The review scenario saves and reopens instructor judgments. On macOS it uses the production stylesheet and sends a native mouse press and release to Pause, then checks that the timeline and both cameras hold their position. Additional desktop scenarios cover editing and publishing a checkpoint with a clip, shared caption and clarification, exercise library recovery, and application settings.
 
 | Coverage | What is real | What is substituted or absent |
 | --- | --- | --- |
