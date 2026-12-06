@@ -18,15 +18,5 @@ pub use recorder::{
 pub use segment::{RecordingSegment, list_segments, video_duration_ms};
 
 #[cfg(all(test, unix))]
-static PROCESS_TEST: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-/// Prevents fake recorder processes from exhausting the host scheduler during parallel tests.
-#[cfg(all(test, unix))]
-async fn process_test_guard() -> tokio::sync::MutexGuard<'static, ()> {
-    PROCESS_TEST.lock().await
-}
-
-#[cfg(all(test, unix))]
-fn blocking_process_test_guard() -> tokio::sync::MutexGuard<'static, ()> {
-    PROCESS_TEST.blocking_lock()
-}
+#[path = "tests/process.rs"]
+mod process;
