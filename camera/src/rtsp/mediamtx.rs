@@ -106,7 +106,7 @@ mod tests {
     use std::{env, net::SocketAddr, process::Stdio, time::Duration};
 
     use tokio::{
-        net::TcpListener,
+        net::{TcpListener, TcpSocket},
         process::{Child, Command},
         time::timeout,
     };
@@ -140,9 +140,12 @@ mod tests {
         command.spawn().unwrap()
     }
 
-    fn unused_address() -> SocketAddr {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.local_addr().unwrap()
+    fn reserved_unready_address() -> (TcpSocket, SocketAddr) {
+        // Reserve the port without listening so another test cannot make the probe succeed.
+        let socket = TcpSocket::new_v4().unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let address = socket.local_addr().unwrap();
+        (socket, address)
     }
 
     fn config() -> ConfigFile {
@@ -171,7 +174,7 @@ mod tests {
 
     #[tokio::test]
     async fn readiness_reports_child_exit() {
-        let address = unused_address();
+        let (_socket, address) = reserved_unready_address();
         let mut child = child(&["--list"]);
 
         let error = wait_until_ready(&mut child, address, Duration::from_secs(1))
@@ -183,7 +186,7 @@ mod tests {
 
     #[tokio::test]
     async fn readiness_timeout_is_bounded() {
-        let address = unused_address();
+        let (_socket, address) = reserved_unready_address();
         let mut child = live_child();
         let readiness_timeout = Duration::from_millis(100);
 
