@@ -305,7 +305,7 @@ fn stop_transitions_active_to_stopping_then_idle_and_refreshes() {
             .iter()
             .all(|camera| camera.recorder_status == RecorderStatus::Stopped)
     );
-    assert_eq!(harness.workflow.sessions.len(), 1);
+    assert_eq!(harness.workflow.catalogue.sessions.len(), 1);
     assert!(harness.workflow.begin_session_refresh().is_some());
 
     harness.shutdown();
@@ -605,9 +605,10 @@ fn refresh_includes_new_recordings_in_reverse_chronological_order() {
     assert_eq!(
         harness
             .workflow
+            .catalogue
             .sessions
             .iter()
-            .map(|row| row.stored.session.id)
+            .map(|row| row.session.id)
             .collect::<Vec<_>>(),
         [newest, middle, oldest]
     );
@@ -656,8 +657,8 @@ fn delayed_catalogue_result_cannot_hide_newer_completed_recordings() {
 
     harness.workflow.finish_session_refresh(id, Ok(stale));
 
-    assert_eq!(harness.workflow.sessions.len(), 1);
-    assert_eq!(harness.workflow.sessions[0].stored.session.id, newest);
+    assert_eq!(harness.workflow.catalogue.sessions.len(), 1);
+    assert_eq!(harness.workflow.catalogue.sessions[0].session.id, newest);
     assert!(harness.workflow.session_refresh_id.is_none());
     harness.shutdown();
 }
@@ -680,8 +681,11 @@ fn catalogue_refresh_failure_releases_admission_and_preserves_current_rows() {
         .workflow
         .finish_session_refresh(id, Err("Catalogue unavailable".into()));
 
-    assert_eq!(harness.workflow.sessions.len(), 1);
-    assert_eq!(harness.workflow.sessions[0].stored.session.id, session_id);
+    assert_eq!(harness.workflow.catalogue.sessions.len(), 1);
+    assert_eq!(
+        harness.workflow.catalogue.sessions[0].session.id,
+        session_id
+    );
     assert!(
         harness
             .workflow

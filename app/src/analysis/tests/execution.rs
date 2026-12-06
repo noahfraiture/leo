@@ -110,7 +110,7 @@ fn select_completed_recording(mut operator: Signal<OperatorState>) -> (Uuid, Pat
         .unwrap();
     backend::session::mark_recording_complete(&directory).unwrap();
     operator.write().refresh_sessions().unwrap();
-    let session_id = operator.read().sessions[0].stored.session.id;
+    let session_id = operator.read().catalogue.sessions[0].session.id;
     (session_id, directory)
 }
 

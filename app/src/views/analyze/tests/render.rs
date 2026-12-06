@@ -194,7 +194,7 @@ fn inbox_orders_clickable_recordings_newest_first() {
 }
 
 fn render_recording(harness: RenderHarness) -> String {
-    let id = harness.operator().sessions[0].stored.session.id;
+    let id = harness.operator().catalogue.sessions[0].session.id;
     harness.render_at(ready_preview(), &format!("/recordings/{id}"))
 }
 
@@ -313,7 +313,7 @@ fn a_surviving_copy_cannot_display_the_old_folder_history_while_reloading() {
 fn history_refresh_keeps_results_visible_but_waits_before_model_actions() {
     for stage in [RunStage::Ready, RunStage::Paused] {
         let mut harness = prepared_with_exercise();
-        let session_id = harness.operator().sessions[0].stored.session.id;
+        let session_id = harness.operator().catalogue.sessions[0].session.id;
         let run_id = Uuid::new_v4();
         harness
             .analysis

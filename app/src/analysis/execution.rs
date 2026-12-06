@@ -185,10 +185,11 @@ fn selected_directory(
         );
     }
     let directory = operator
+        .catalogue
         .sessions
         .iter()
-        .find(|row| row.stored.session.id == expected)
-        .map(|row| row.stored.directory.clone())
+        .find(|row| row.session.id == expected)
+        .map(|row| row.directory.clone())
         .ok_or("Select a completed recording.")?;
     let page = context.state.read();
     let session = page.sessions.get(&expected);

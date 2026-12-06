@@ -247,9 +247,9 @@ async fn start_actions_stop_reload_and_discovery_preserve_durable_order() {
     );
 
     let reloaded = harness.workflow();
-    assert_eq!(reloaded.sessions.len(), 1);
-    assert_eq!(reloaded.sessions[0].stored.session.id, session.id);
-    assert_eq!(reloaded.sessions[0].stored.session.id, session.id);
+    assert_eq!(reloaded.catalogue.sessions.len(), 1);
+    assert_eq!(reloaded.catalogue.sessions[0].session.id, session.id);
+    assert_eq!(reloaded.catalogue.sessions[0].directory, directory);
 
     harness.shutdown();
 }
@@ -454,7 +454,7 @@ async fn recorder_channel_closure_during_finalization_keeps_future_starts_unavai
 
     assert!(matches!(workflow.session, SessionRunState::Idle));
     assert!(directory.join("recording-complete").is_file());
-    assert_eq!(workflow.sessions.len(), 1);
+    assert_eq!(workflow.catalogue.sessions.len(), 1);
     assert!(workflow.begin_start(START_UTC_MS + 1).is_err());
     harness.shutdown();
 }
@@ -505,7 +505,7 @@ async fn unavailable_start_metadata_preserves_capture_and_allows_the_next_sessio
         apply_stop_outcome(&mut workflow, outcome);
         assert!(matches!(workflow.session, SessionRunState::Idle));
         assert!(!directory.join("recording-complete").exists());
-        assert!(workflow.incomplete_sessions.contains(&directory));
+        assert!(workflow.catalogue.incomplete.contains(&directory));
         workflow
             .begin_start(START_UTC_MS + 1)
             .expect("metadata repair must not block the next customer");
@@ -617,8 +617,8 @@ async fn completion_marker_failure_retains_recording_and_allows_a_new_session() 
     apply_stop_outcome(&mut workflow, outcome);
 
     assert!(matches!(workflow.session, SessionRunState::Idle));
-    assert!(workflow.sessions.is_empty());
-    assert!(workflow.incomplete_sessions.contains(&directory));
+    assert!(workflow.catalogue.sessions.is_empty());
+    assert!(workflow.catalogue.incomplete.contains(&directory));
     workflow.begin_start(START_UTC_MS + 1).unwrap();
     harness.shutdown();
 }

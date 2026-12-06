@@ -22,15 +22,16 @@ pub fn Recording(session_id: Uuid) -> Element {
     let selected = {
         let operator = operator.read();
         operator
+            .catalogue
             .sessions
             .iter()
-            .find(|row| row.stored.session.id == session_id)
+            .find(|row| row.session.id == session_id)
             .map(|row| {
                 (
-                    row.stored.directory.clone(),
-                    row.stored.session.start_utc_ms,
-                    row.stored.session.end_offset.as_millis() as u64,
-                    row.stored.session.cameras.clone(),
+                    row.directory.clone(),
+                    row.session.start_utc_ms,
+                    row.session.end_offset.as_millis() as u64,
+                    row.session.cameras.clone(),
                 )
             })
     };

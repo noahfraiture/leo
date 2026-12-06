@@ -16,9 +16,10 @@ pub fn Recordings() -> Element {
     let catalogue = use_memo(move || {
         let state = operator.read();
         let recordings = state
+            .catalogue
             .sessions
             .iter()
-            .map(|row| (row.stored.session.id, row.stored.directory.clone()))
+            .map(|row| (row.session.id, row.directory.clone()))
             .collect::<Vec<_>>();
         (state.completed_session_refresh_id, recordings)
     });
@@ -45,27 +46,24 @@ pub fn Recordings() -> Element {
         let state = operator.read();
         let saved = saved.read();
         state
+            .catalogue
             .sessions
             .iter()
             .map(|row| {
-                let session_id = row.stored.session.id;
+                let session_id = row.session.id;
                 let stored = match &*saved {
                     Some(Ok(statuses)) => statuses
-                        .get(&row.stored.directory)
+                        .get(&row.directory)
                         .filter(|(id, _)| *id == session_id)
                         .map(|(_, row)| row.clone()),
                     Some(Err(_)) => Some(RecordingSummary::without_run("Needs attention")),
                     None => None,
                 };
-                let summary = recording_summary(
-                    &analysis_state.read(),
-                    session_id,
-                    &row.stored.directory,
-                    stored,
-                );
-                let recorded = recorded_at(row.stored.session.start_utc_ms);
-                let cameras = count_label(row.stored.session.cameras.len(), "camera");
-                let duration = timeline(row.stored.session.end_offset.as_millis() as u64);
+                let summary =
+                    recording_summary(&analysis_state.read(), session_id, &row.directory, stored);
+                let recorded = recorded_at(row.session.start_utc_ms);
+                let cameras = count_label(row.session.cameras.len(), "camera");
+                let duration = timeline(row.session.end_offset.as_millis() as u64);
                 let details = format!("{cameras} · {duration}");
                 let (title, details) = match summary.exercise_name {
                     Some(name) => (name, format!("{recorded} · {details}")),
@@ -90,7 +88,8 @@ pub fn Recordings() -> Element {
             _ => None,
         };
         state
-            .incomplete_sessions
+            .catalogue
+            .incomplete
             .iter()
             .filter(|directory| Some(*directory) != current_capture)
             .cloned()

@@ -8,10 +8,7 @@ use std::{
 
 use backend::{
     recording::{RecorderEvent, RecorderHandle, RecorderStatus, RecordingCamera},
-    session::{
-        OperatorAction, SessionCamera, SessionCatalog, SessionController, StoredSession,
-        list_sessions,
-    },
+    session::{OperatorAction, SessionCamera, SessionCatalog, SessionController, list_sessions},
 };
 use tokio::sync::oneshot;
 use uuid::Uuid;
@@ -65,11 +62,6 @@ pub enum SessionRunState {
     },
 }
 
-/// One completed source session available for independently versioned analysis runs.
-pub struct SessionListItem {
-    pub stored: StoredSession,
-}
-
 /// Synchronous snapshot produced before the recorder Start await.
 pub struct StartSessionRequest {
     pub directory: PathBuf,
@@ -102,9 +94,8 @@ pub struct OperatorState {
     pub cameras: Vec<CameraState>,
     pub selected_camera_id: Option<u32>,
     pub session: SessionRunState,
-    pub sessions: Vec<SessionListItem>,
-    /// Retained recordings that cannot yet enter analysis.
-    pub incomplete_sessions: Vec<PathBuf>,
+    /// Last completed scan of analyzable recordings and directories needing repair.
+    pub catalogue: SessionCatalog,
     /// Current catalogue read; newer discovery invalidates its result before it can replace rows.
     pub session_refresh_id: Option<Uuid>,
     /// Most recent finished manual refresh, exposed as a DOM acknowledgement for desktop checks.
@@ -142,8 +133,7 @@ impl OperatorState {
             cameras,
             selected_camera_id,
             session: SessionRunState::Idle,
-            sessions: Vec::new(),
-            incomplete_sessions: Vec::new(),
+            catalogue: SessionCatalog::default(),
             session_refresh_id: None,
             completed_session_refresh_id: None,
             running_analysis_id: None,
@@ -492,8 +482,7 @@ impl OperatorState {
     /// Rebuilds marker-gated rows while preserving a still-present selection.
     pub fn refresh_sessions(&mut self) -> Result<(), Error> {
         self.session_refresh_id = None;
-        let catalogue = list_sessions(&self.session_root)?;
-        self.apply_catalogue(catalogue);
+        self.catalogue = list_sessions(&self.session_root)?;
         Ok(())
     }
 
@@ -522,24 +511,13 @@ impl OperatorState {
 
     fn apply_catalogue_result(&mut self, result: Result<SessionCatalog, String>) {
         match result {
-            Ok(catalogue) => {
-                self.apply_catalogue(catalogue);
-            }
+            Ok(catalogue) => self.catalogue = catalogue,
             Err(error) => {
                 self.report_transient_error(format!(
                     "Session list could not be refreshed: {error}"
                 ));
             }
         }
-    }
-
-    fn apply_catalogue(&mut self, catalogue: SessionCatalog) {
-        self.incomplete_sessions = catalogue.incomplete;
-        self.sessions = catalogue
-            .sessions
-            .into_iter()
-            .map(|stored| SessionListItem { stored })
-            .collect();
     }
 
     fn camera_index(&self, camera_id: u32) -> Result<usize, Error> {
