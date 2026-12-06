@@ -605,29 +605,16 @@ fn supervise_camera(
     }
 
     let mut initial_attempt = true;
-    let mut previous_end_utc_ms = None;
-    let mut segments = Vec::new();
+    let mut segments: Vec<RecordingSegment> = Vec::new();
     loop {
         if cancellation_requested(&stop, &shutdown) {
-            return finish_cancelled_supervisor(
-                &startup_state,
-                &events,
-                camera.id,
-                &shutdown,
-                segments,
-            );
+            break;
         }
         let attempt_id = uuid::Uuid::new_v4();
         let partial_path = camera_directory.join(format!(".attempt-{attempt_id}.partial.mkv"));
         tracing::info!(camera_id = camera.id, %attempt_id, "spawning recorder attempt");
         if !initial_attempt && cancellation_requested(&stop, &shutdown) {
-            return finish_cancelled_supervisor(
-                &startup_state,
-                &events,
-                camera.id,
-                &shutdown,
-                segments,
-            );
+            break;
         }
         let result = run_attempt_with_ready(
             AttemptConfig {
@@ -690,10 +677,9 @@ fn supervise_camera(
             settings.io_timeout,
             &shutdown,
             result.media_zero_utc_ms,
-            previous_end_utc_ms,
+            segments.last().map(|segment| segment.end_utc_ms),
         ) {
             Ok(Some(segment)) => {
-                previous_end_utc_ms = Some(segment.end_utc_ms);
                 tracing::info!(
                     camera_id = camera.id,
                     %attempt_id,
@@ -733,13 +719,7 @@ fn supervise_camera(
         if wait_interruptibly(settings.retry_delay, &stop, &shutdown)?
             || cancellation_requested(&stop, &shutdown)
         {
-            return finish_cancelled_supervisor(
-                &startup_state,
-                &events,
-                camera.id,
-                &shutdown,
-                segments,
-            );
+            break;
         }
         let storage_result = probe_storage(&camera_directory);
         if let Err(error) = storage_result {
@@ -748,33 +728,19 @@ fn supervise_camera(
             return Err(error);
         }
         if cancellation_requested(&stop, &shutdown) {
-            return finish_cancelled_supervisor(
-                &startup_state,
-                &events,
-                camera.id,
-                &shutdown,
-                segments,
-            );
+            break;
         }
         initial_attempt = false;
     }
+
+    if startup_is_published(&startup_state) && !shutdown.load(Ordering::Relaxed) {
+        send_status(&events, camera.id, RecorderStatus::Stopped, None)?;
+    }
+    Ok(segments)
 }
 
 fn cancellation_requested(stop: &AtomicBool, shutdown: &AtomicBool) -> bool {
     stop.load(Ordering::Relaxed) || shutdown.load(Ordering::Relaxed)
-}
-
-fn finish_cancelled_supervisor(
-    startup: &Mutex<StartupState>,
-    events: &UnboundedSender<RecorderEvent>,
-    camera_id: u32,
-    shutdown: &AtomicBool,
-    segments: Vec<RecordingSegment>,
-) -> Result<Vec<RecordingSegment>> {
-    if startup_is_published(startup) && !shutdown.load(Ordering::Relaxed) {
-        send_status(events, camera_id, RecorderStatus::Stopped, None)?;
-    }
-    Ok(segments)
 }
 
 fn wait_interruptibly(
