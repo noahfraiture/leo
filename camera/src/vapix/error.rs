@@ -1,5 +1,3 @@
-use std::fmt::Display;
-
 use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
@@ -11,6 +9,8 @@ use crate::camera;
 
 #[derive(Debug, Error)]
 pub(super) enum Error {
+    #[error("Only camera 1 is supported")]
+    UnsupportedChannel,
     #[error("Invalid PTZ query")]
     MalformedQuery,
     #[error("info must be 1")]
@@ -25,10 +25,6 @@ pub(super) enum Error {
 
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
-        error_response(self)
+        text_response(StatusCode::OK, format!("Error:{self}"))
     }
-}
-
-fn error_response(error: impl Display) -> Response {
-    text_response(StatusCode::OK, format!("Error:{error}"))
 }

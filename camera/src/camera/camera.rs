@@ -14,35 +14,24 @@ impl Camera {
         }
     }
 
-    pub fn validate_channel(channel: u8) -> Result<(), Error> {
-        if channel != 1 {
-            return Err(Error::UnsupportedChannel);
+    /// Validate every requested axis before updating the simulated lens.
+    pub fn move_relative(
+        &self,
+        pan: Option<f64>,
+        tilt: Option<f64>,
+        zoom: Option<i32>,
+    ) -> Result<(), Error> {
+        for angle in [pan, tilt].into_iter().flatten() {
+            if !(-360.0..=360.0).contains(&angle) {
+                return Err(Error::PanOutOfRange);
+            }
         }
-        Ok(())
-    }
-
-    /// Move the fixture lens within its simulated wide and tele limits.
-    pub fn relative_zoom(&self, offset: i32) -> Result<(), Error> {
-        if !(-9999..=9999).contains(&offset) {
-            return Err(Error::ZoomOutOfRange);
-        }
-        self.zoom
-            .send_modify(|position| *position = (*position + offset).clamp(1, 9999));
-        Ok(())
-    }
-
-    pub fn pan(&self, channel: u8, offset: f64) -> Result<(), Error> {
-        Self::validate_channel(channel)?;
-        if !(-360.0..=360.0).contains(&offset) {
-            return Err(Error::PanOutOfRange);
-        }
-        Ok(())
-    }
-
-    pub fn tilt(&self, channel: u8, offset: f64) -> Result<(), Error> {
-        Self::validate_channel(channel)?;
-        if !(-360.0..=360.0).contains(&offset) {
-            return Err(Error::PanOutOfRange);
+        if let Some(offset) = zoom {
+            if !(-9999..=9999).contains(&offset) {
+                return Err(Error::ZoomOutOfRange);
+            }
+            self.zoom
+                .send_modify(|position| *position = (*position + offset).clamp(1, 9999));
         }
         Ok(())
     }
@@ -55,21 +44,28 @@ mod tests {
     #[test]
     fn relative_zoom_clamps_position_and_rejects_out_of_range_offsets() {
         let camera = Camera::new();
-        camera.relative_zoom(9999).unwrap();
+        camera.move_relative(None, None, Some(9999)).unwrap();
         assert_eq!(*camera.zoom.borrow(), 9999);
-        assert_eq!(camera.relative_zoom(-10000), Err(Error::ZoomOutOfRange));
+        assert_eq!(
+            camera.move_relative(None, None, Some(-10000)),
+            Err(Error::ZoomOutOfRange)
+        );
         assert_eq!(*camera.zoom.borrow(), 9999);
-        camera.relative_zoom(-9999).unwrap();
+        camera.move_relative(None, None, Some(-9999)).unwrap();
         assert_eq!(*camera.zoom.borrow(), 1);
     }
 
     #[test]
-    fn pan_validates_capabilities() {
-        assert_eq!(Camera::new().pan(1, 0.0), Ok(()));
-        assert_eq!(Camera::new().pan(2, 0.0), Err(Error::UnsupportedChannel));
-
-        for offset in [-361.0, 361.0, f64::NAN, f64::NEG_INFINITY, f64::INFINITY] {
-            assert_eq!(Camera::new().pan(1, offset), Err(Error::PanOutOfRange));
+    fn invalid_angles_leave_the_zoom_position_unchanged() {
+        let camera = Camera::new();
+        for angle in [-361.0, 361.0, f64::NAN, f64::NEG_INFINITY, f64::INFINITY] {
+            for (pan, tilt) in [(Some(angle), None), (None, Some(angle))] {
+                assert_eq!(
+                    camera.move_relative(pan, tilt, Some(1000)),
+                    Err(Error::PanOutOfRange)
+                );
+                assert_eq!(*camera.zoom.borrow(), 1);
+            }
         }
     }
 }

@@ -40,37 +40,19 @@ async fn handle(
     query: Result<Query<PtzParams>, QueryRejection>,
 ) -> Result<Response, Error> {
     let Query(params) = query.map_err(|_| Error::MalformedQuery)?;
-    let channel = params.camera_channel.unwrap_or(1);
-    Camera::validate_channel(channel)?;
-
-    if params.info.is_some() {
-        return information(&params);
+    if params.camera_channel.unwrap_or(1) != 1 {
+        return Err(Error::UnsupportedChannel);
     }
 
-    if params.rpan.is_none() && params.rtilt.is_none() && params.rzoom.is_none() {
-        return Err(Error::UnsupportedCommand);
+    let movement = params.rpan.is_some() || params.rtilt.is_some() || params.rzoom.is_some();
+    match (params.info, movement) {
+        (Some(1), false) => Ok(text_response(StatusCode::OK, AVAILABLE_COMMANDS)),
+        (Some(1), true) => Err(Error::MixedInfoAndMovement),
+        (Some(_), _) => Err(Error::InvalidInfo),
+        (None, false) => Err(Error::UnsupportedCommand),
+        (None, true) => {
+            camera.move_relative(params.rpan, params.rtilt, params.rzoom)?;
+            Ok(text_response(StatusCode::NO_CONTENT, ""))
+        }
     }
-
-    if let Some(offset) = params.rpan {
-        camera.pan(channel, offset)?;
-    }
-    if let Some(offset) = params.rtilt {
-        camera.tilt(channel, offset)?;
-    }
-    if let Some(offset) = params.rzoom {
-        camera.relative_zoom(offset)?;
-    }
-
-    Ok(text_response(StatusCode::NO_CONTENT, ""))
-}
-
-fn information(params: &PtzParams) -> Result<Response, Error> {
-    if params.info != Some(1) {
-        return Err(Error::InvalidInfo);
-    }
-    if params.rpan.is_some() || params.rtilt.is_some() || params.rzoom.is_some() {
-        return Err(Error::MixedInfoAndMovement);
-    }
-
-    Ok(text_response(StatusCode::OK, AVAILABLE_COMMANDS))
 }
