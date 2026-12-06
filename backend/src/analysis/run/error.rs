@@ -11,6 +11,8 @@ pub enum RunError {
     Invalid(String),
     #[error("This run is busy. Wait for the current operation to finish.")]
     Busy,
+    #[error("The instructor paused the analysis.")]
+    PauseRequested,
     #[error(transparent)]
     Model(#[from] crate::model::Error),
     #[error(transparent)]

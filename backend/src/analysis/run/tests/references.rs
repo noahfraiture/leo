@@ -48,7 +48,7 @@ fn global_object_photos_and_captions_reach_whole_and_focused_requests() {
     let mut snapshot = fixture.snapshot();
     attach_references(&fixture, &mut snapshot);
     let scan = &snapshot.checkpoint.jobs[0];
-    let enabled = jobs::prepare(&fixture.store, &snapshot, scan).unwrap();
+    let enabled = jobs::prepare(&fixture.store, &snapshot, scan, &Default::default()).unwrap();
     assert_eq!(enabled.reference_hashes.len(), 2);
     let criterion = snapshot.inputs.exercise.checklist.criteria[0].id;
     let recheck = jobs::record(
@@ -58,7 +58,7 @@ fn global_object_photos_and_captions_reach_whole_and_focused_requests() {
         scan.frame_ids.clone(),
     )
     .unwrap();
-    let focused = jobs::prepare(&fixture.store, &snapshot, &recheck).unwrap();
+    let focused = jobs::prepare(&fixture.store, &snapshot, &recheck, &Default::default()).unwrap();
     assert_eq!(focused.reference_hashes, enabled.reference_hashes);
     assert_eq!(
         focused.sent_images, enabled.sent_images,
@@ -86,7 +86,15 @@ fn modified_reference_originals_are_rejected_before_a_model_request() {
         .join("references")
         .join(format!("{id}.png"));
     fs::write(path, b"changed pixels").unwrap();
-    assert!(jobs::prepare(&fixture.store, &snapshot, &snapshot.checkpoint.jobs[0]).is_err());
+    assert!(
+        jobs::prepare(
+            &fixture.store,
+            &snapshot,
+            &snapshot.checkpoint.jobs[0],
+            &Default::default()
+        )
+        .is_err()
+    );
 }
 
 #[cfg(unix)]
@@ -105,7 +113,15 @@ fn frozen_reference_symlinks_are_rejected_by_model_preparation() {
     std::os::unix::fs::symlink(&moved, &original).unwrap();
 
     assert!(fixture.store.read_reference(fixture.run_id, asset).is_err());
-    assert!(jobs::prepare(&fixture.store, &snapshot, &snapshot.checkpoint.jobs[0]).is_err());
+    assert!(
+        jobs::prepare(
+            &fixture.store,
+            &snapshot,
+            &snapshot.checkpoint.jobs[0],
+            &Default::default()
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -277,7 +293,13 @@ fn frozen_demonstration_keeps_its_checkpoint_and_ordered_model_panels() {
     let make_job = |criterion_id| {
         jobs::record(&frozen.inputs, JobKind::Recheck, Some(criterion_id), vec![]).unwrap()
     };
-    let result = jobs::prepare(&fixture.store, &frozen, &make_job(criterion)).unwrap();
+    let result = jobs::prepare(
+        &fixture.store,
+        &frozen,
+        &make_job(criterion),
+        &Default::default(),
+    )
+    .unwrap();
     assert!(result.sent_images.is_empty());
     assert_eq!(result.reference_hashes.len(), 1);
     let sheet = &result.request.images[0];
@@ -285,11 +307,16 @@ fn frozen_demonstration_keeps_its_checkpoint_and_ordered_model_panels() {
     assert!(sheet.description.contains(&criterion.to_string()));
     assert!(sheet.description.contains("[0, 1333, 2666, 3999]"));
     assert!(
-        jobs::prepare(&fixture.store, &frozen, &make_job(other))
-            .unwrap()
-            .request
-            .images
-            .is_empty()
+        jobs::prepare(
+            &fixture.store,
+            &frozen,
+            &make_job(other),
+            &Default::default()
+        )
+        .unwrap()
+        .request
+        .images
+        .is_empty()
     );
     let pixels = image::load_from_memory(&sheet.bytes).unwrap().into_rgb8();
     for (i, expected) in colors.iter().enumerate() {
@@ -324,7 +351,7 @@ async fn a_sheet_from_another_run_is_rejected_by_scans_and_rechecks() {
         fixture.store.load(inputs.id).unwrap()
     });
     let scan = jobs::record(&original.inputs, JobKind::Scan, None, vec![]).unwrap();
-    let prepared = jobs::prepare(&fixture.store, &original, &scan).unwrap();
+    let prepared = jobs::prepare(&fixture.store, &original, &scan, &Default::default()).unwrap();
     let sheet = &prepared.request.images[0];
     let digest = store::hash(&sheet.bytes);
     assert_eq!(
@@ -365,6 +392,8 @@ async fn a_sheet_from_another_run_is_rejected_by_scans_and_rechecks() {
 
     let criterion = paused.inputs.exercise.checklist.criteria[0].id;
     let recheck = jobs::record(&paused.inputs, JobKind::Recheck, Some(criterion), vec![]).unwrap();
-    assert!(matches!(jobs::prepare(&fixture.store, &paused, &recheck),
-        Err(RunError::Invalid(message)) if message == "Reference image changed"));
+    assert!(
+        matches!(jobs::prepare(&fixture.store, &paused, &recheck, &Default::default()),
+        Err(RunError::Invalid(message)) if message == "Reference image changed")
+    );
 }

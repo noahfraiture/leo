@@ -10,7 +10,7 @@ mod tests;
 
 pub use error::EvidenceError;
 pub use gather::{gather_evidence, gather_evidence_with_budget};
-pub use materialize::{materialize_frame, verify_sources};
+pub use materialize::{materialize_frame, verify_sources, verify_sources_while};
 pub use model::{
     CandidateFrame, EligiblePeriod, EvidenceInterval, EvidenceManifest, EvidenceWindow,
     RecordingSource, SentImage,

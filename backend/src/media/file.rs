@@ -66,8 +66,13 @@ impl MediaFile {
 
     /// Hash the opened reader and retain its initial identity for subsequent use.
     pub fn sha256(&self) -> io::Result<String> {
+        self.sha256_while(|| Ok(()))
+    }
+
+    /// Abort a large verification as soon as the owner requests interruption.
+    pub fn sha256_while(&self, check: impl FnMut() -> io::Result<()>) -> io::Result<String> {
         let mut file = self.open()?;
-        let digest = super::hash::reader_hash(&mut file)?;
+        let digest = super::hash::reader_hash_while(&mut file, check)?;
         self.check_reader(&file)?;
         Ok(digest)
     }

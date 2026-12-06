@@ -244,6 +244,15 @@ impl ModelServer {
         fail_once: bool,
         edit: impl Fn(&str, &mut Value) + Send + 'static,
     ) -> Self {
+        Self::scripted(fail_once, edit, |_, _| false)
+    }
+
+    /// A transport hook may take over an individual request, e.g. to observe a client disconnect.
+    pub fn scripted(
+        fail_once: bool,
+        edit: impl Fn(&str, &mut Value) + Send + 'static,
+        mut intercept: impl FnMut(usize, &mut std::net::TcpStream) -> bool + Send + 'static,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         listener.set_nonblocking(true).unwrap();
@@ -267,7 +276,14 @@ impl ModelServer {
                     .set_read_timeout(Some(Duration::from_secs(5)))
                     .unwrap();
                 let request = read_request(&mut stream);
-                captured.lock().unwrap().push(request.clone());
+                let count = {
+                    let mut received = captured.lock().unwrap();
+                    received.push(request.clone());
+                    received.len()
+                };
+                if intercept(count, &mut stream) {
+                    continue;
+                }
                 let (status, body) = if !failed {
                     failed = true;
                     (

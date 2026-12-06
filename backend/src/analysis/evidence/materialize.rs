@@ -1,14 +1,25 @@
 use super::{CandidateFrame, EvidenceError, EvidenceManifest, SentImage};
-use crate::media::file_hash;
+use crate::MediaFile;
 use crate::profiles::ImageSizePolicy;
 use sha2::{Digest, Sha256};
-use std::{path::Path, time::Duration};
+use std::{io, path::Path, time::Duration};
 
 /// Checks a resumed run still refers to the same recording bytes before more model work.
 pub fn verify_sources(directory: &Path, manifest: &EvidenceManifest) -> Result<(), EvidenceError> {
+    verify_sources_while(directory, manifest, || Ok(()))
+}
+
+/// Allow the run owner to interrupt hashing without accepting a partial source digest.
+pub fn verify_sources_while(
+    directory: &Path,
+    manifest: &EvidenceManifest,
+    mut check: impl FnMut() -> io::Result<()>,
+) -> Result<(), EvidenceError> {
     for source in &manifest.sources {
-        let path = source_path(directory, &source.relative_path)?;
-        if path.metadata()?.len() != source.size_bytes || file_hash(&path)? != source.sha256 {
+        let file = MediaFile::inspect(&source_path(directory, &source.relative_path)?)?;
+        if file.byte_length() != source.size_bytes
+            || file.sha256_while(&mut check)? != source.sha256
+        {
             return Err(EvidenceError::Invalid(
                 "A recording changed since this run was created".into(),
             ));

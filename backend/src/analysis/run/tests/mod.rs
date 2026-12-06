@@ -81,6 +81,66 @@ async fn provider_failure_pauses_without_retry_and_explicit_resume_keeps_failure
 }
 
 #[tokio::test]
+async fn instructor_pause_disconnects_an_inflight_scan_and_resume_reuses_accepted_work() {
+    use std::{
+        io::{Read, Write},
+        time::Duration,
+    };
+    use tokio_util::sync::CancellationToken;
+
+    let pause = CancellationToken::new();
+    let request_pause = pause.clone();
+    let server = ModelServer::scripted(
+        false,
+        |_, _| {},
+        move |number, socket| {
+            if number != 2 {
+                return false;
+            }
+            // Hold the second scan open after the body started. No final response is ever sent.
+            let partial = b"HTTP/1.1 200 OK\r\nContent-Length: 4096\r\n\r\n{";
+            socket.write_all(partial).unwrap();
+            request_pause.cancel();
+            match socket.read(&mut [0]) {
+                Ok(0) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => {}
+                result => panic!("pause must close the model request: {result:?}"),
+            }
+            true
+        },
+    );
+    let fixture = Fixture::new(&server.base_url);
+    let finished = tokio::time::timeout(
+        Duration::from_secs(5),
+        execute_pausable_run(
+            fixture.store.session_directory.clone(),
+            fixture.run_id,
+            async |_| Ok(fixture.provider.clone()),
+            &pause,
+            |_| {},
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+
+    let saved = fixture.snapshot();
+    assert_eq!(finished.checkpoint, saved.checkpoint);
+    assert_eq!(saved.checkpoint.stage, RunStage::Paused);
+    assert!(saved.checkpoint.error.is_none());
+    assert_eq!(saved.checkpoint.jobs[0].state, JobState::Complete);
+    assert_eq!(saved.checkpoint.jobs[1].state, JobState::Pending);
+    assert!(saved.checkpoint.jobs[1].failures.is_empty());
+    assert_eq!(saved.responses.len(), 1);
+    let resumed = execute_run(fixture.request(), |_| {}).await.unwrap();
+    assert_eq!(resumed.checkpoint.stage, RunStage::Ready);
+    assert_eq!(resumed.responses[0], saved.responses[0]);
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.len(), 4);
+    assert_eq!(request_body(&requests[1]), request_body(&requests[2]));
+}
+
+#[tokio::test]
 async fn response_survives_a_missing_checkpoint_update_without_duplicate_inference() {
     let server = ModelServer::new(false);
     let fixture = Fixture::new(&server.base_url);
@@ -120,7 +180,7 @@ async fn automatic_closer_look_sends_extra_frames_and_withholds_the_initial_verd
         .unwrap();
     fixture.cache_frames();
     let job = queued.checkpoint.jobs.last().unwrap();
-    let prepared = super::jobs::prepare(&fixture.store, &queued, job).unwrap();
+    let prepared = super::jobs::prepare(&fixture.store, &queued, job, &Default::default()).unwrap();
     let text: serde_json::Value = serde_json::from_str(&prepared.request.text).unwrap();
     assert!(text["detail"].get("criterion").is_some());
     assert_eq!(
@@ -164,8 +224,13 @@ fn removed_criteria_cannot_supply_active_operator_policy() {
             question: "Where must this discarded step happen?".into(),
             answer: "On the shelf".into(),
         });
-    let prepared =
-        super::jobs::prepare(&fixture.store, &snapshot, &snapshot.checkpoint.jobs[0]).unwrap();
+    let prepared = super::jobs::prepare(
+        &fixture.store,
+        &snapshot,
+        &snapshot.checkpoint.jobs[0],
+        &Default::default(),
+    )
+    .unwrap();
     let text: serde_json::Value = serde_json::from_str(&prepared.request.text).unwrap();
     assert_eq!(text["operatorClarifications"], serde_json::json!([]));
 }

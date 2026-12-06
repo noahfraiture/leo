@@ -1,13 +1,14 @@
 //! Sequential, resumable analysis. Each frame window is scanned once for the whole checklist.
 use super::{RunError, RunResult, RunStore, jobs, model::*, recheck, results, review};
 use crate::{
-    analysis::{build_evidence, plan_windows, verify_sources},
+    analysis::{build_evidence, evidence::verify_sources_while, plan_windows},
     exercise::{ExerciseRevision, ExerciseStore},
     model::{ExecutionPolicy, ModelSnapshot, ProviderConnection},
     recording::list_segments,
     session::Session,
 };
 use std::{fs, path::PathBuf};
+use tokio_util::sync::CancellationToken;
 
 /// A published exercise, model and evidence policy used to create one recording analysis.
 pub struct CreateRun {
@@ -138,6 +139,24 @@ pub async fn execute_run_with_model(
     session_directory: PathBuf,
     id: uuid::Uuid,
     connect: impl AsyncFn(&ModelSnapshot) -> RunResult<ProviderConnection>,
+    on_checkpoint: impl FnMut(RunSnapshot),
+) -> RunResult<RunSnapshot> {
+    execute_pausable_run(
+        session_directory,
+        id,
+        connect,
+        &CancellationToken::new(),
+        on_checkpoint,
+    )
+    .await
+}
+
+/// Pause the current model request on demand and persist completed work before releasing the run.
+pub async fn execute_pausable_run(
+    session_directory: PathBuf,
+    id: uuid::Uuid,
+    connect: impl AsyncFn(&ModelSnapshot) -> RunResult<ProviderConnection>,
+    pause: &CancellationToken,
     mut on_checkpoint: impl FnMut(RunSnapshot),
 ) -> RunResult<RunSnapshot> {
     let store = RunStore::new(session_directory);
@@ -158,12 +177,16 @@ pub async fn execute_run_with_model(
         }
     }
     snapshot.checkpoint.error = None;
-    let result = stages(&store, &connect, &mut snapshot, &mut on_checkpoint).await;
-    if let Err(error) = result {
+    if let Err(error) = stages(&store, &connect, pause, &mut snapshot, &mut on_checkpoint).await {
         snapshot.checkpoint.stage = RunStage::Paused;
-        snapshot.checkpoint.error = Some(error.to_string());
+        let requested = matches!(error, RunError::PauseRequested);
+        if !requested {
+            snapshot.checkpoint.error = Some(error.to_string());
+        }
         publish(&store, &snapshot, &mut on_checkpoint).await?;
-        return Err(error);
+        if !requested {
+            return Err(error);
+        }
     }
     Ok(snapshot)
 }
@@ -171,13 +194,28 @@ pub async fn execute_run_with_model(
 async fn stages(
     store: &RunStore,
     connect: &impl AsyncFn(&ModelSnapshot) -> RunResult<ProviderConnection>,
+    pause: &CancellationToken,
     snapshot: &mut RunSnapshot,
     callback: &mut impl FnMut(RunSnapshot),
 ) -> RunResult<()> {
     let directory = store.session_directory.clone();
     let evidence = snapshot.checkpoint.evidence.clone();
-    tokio::task::spawn_blocking(move || verify_sources(&directory, &evidence)).await??;
-    run_pending(store, connect, snapshot, JobKind::Scan, callback).await?;
+    let checking = pause.clone();
+    let verified = tokio::task::spawn_blocking(move || {
+        verify_sources_while(&directory, &evidence, || {
+            if checking.is_cancelled() {
+                Err(std::io::ErrorKind::Interrupted.into())
+            } else {
+                Ok(())
+            }
+        })
+    })
+    .await?;
+    if pause.is_cancelled() {
+        return Err(RunError::PauseRequested);
+    }
+    verified?;
+    run_pending(store, connect, pause, snapshot, JobKind::Scan, callback).await?;
     if !snapshot
         .checkpoint
         .jobs
@@ -198,11 +236,19 @@ async fn stages(
         )?);
         publish(store, snapshot, callback).await?;
     }
-    run_pending(store, connect, snapshot, JobKind::Consolidate, callback).await?;
+    run_pending(
+        store,
+        connect,
+        pause,
+        snapshot,
+        JobKind::Consolidate,
+        callback,
+    )
+    .await?;
     results::assess(snapshot);
     recheck::queue_automatic(snapshot);
     publish(store, snapshot, callback).await?;
-    run_pending(store, connect, snapshot, JobKind::Recheck, callback).await?;
+    run_pending(store, connect, pause, snapshot, JobKind::Recheck, callback).await?;
     results::assess(snapshot);
     snapshot.checkpoint.stage = RunStage::Ready;
     publish(store, snapshot, callback).await
@@ -211,6 +257,7 @@ async fn stages(
 async fn run_pending(
     store: &RunStore,
     connect: &impl AsyncFn(&ModelSnapshot) -> RunResult<ProviderConnection>,
+    pause: &CancellationToken,
     snapshot: &mut RunSnapshot,
     kind: JobKind,
     callback: &mut impl FnMut(RunSnapshot),
@@ -224,6 +271,9 @@ async fn run_pending(
         .map(|(index, _)| index)
         .collect::<Vec<_>>();
     for index in pending {
+        if pause.is_cancelled() {
+            return Err(RunError::PauseRequested);
+        }
         snapshot.checkpoint.stage = match kind {
             JobKind::Scan => RunStage::Scanning,
             JobKind::Consolidate => RunStage::Consolidating,
@@ -232,11 +282,15 @@ async fn run_pending(
         snapshot.checkpoint.jobs[index].state = JobState::Running;
         publish(store, snapshot, callback).await?;
         let job = snapshot.checkpoint.jobs[index].clone();
-        let result = execute_job(store, connect, snapshot, &job).await;
+        let result = execute_job(store, connect, pause, snapshot, &job).await;
         match result {
             Ok(response) => {
                 snapshot.responses.push(response);
                 snapshot.checkpoint.jobs[index].state = JobState::Complete;
+            }
+            Err(RunError::PauseRequested) => {
+                snapshot.checkpoint.jobs[index].state = JobState::Pending;
+                return Err(RunError::PauseRequested);
             }
             Err(error) => {
                 let message = error.to_string();
@@ -254,6 +308,7 @@ async fn run_pending(
 async fn execute_job(
     store: &RunStore,
     connect: &impl AsyncFn(&ModelSnapshot) -> RunResult<ProviderConnection>,
+    pause: &CancellationToken,
     snapshot: &RunSnapshot,
     job: &JobRecord,
 ) -> RunResult<SavedResponse> {
@@ -268,11 +323,20 @@ async fn execute_job(
     let preparation_store = store.clone();
     let state = snapshot.clone();
     let request = job.clone();
-    let prepared =
-        tokio::task::spawn_blocking(move || jobs::prepare(&preparation_store, &state, &request))
-            .await??;
-    let provider = connect(&snapshot.inputs.model).await?;
-    let response = jobs::complete(snapshot, job, &provider, prepared).await?;
+    let preparation_pause = pause.clone();
+    let prepared = tokio::task::spawn_blocking(move || {
+        jobs::prepare(&preparation_store, &state, &request, &preparation_pause)
+    })
+    .await??;
+    // Drop the HTTP request immediately on pause. Once a response is accepted, finish its
+    // durable write under the execution lock so a resumed run can reuse it.
+    let response = pause
+        .run_until_cancelled(async {
+            let provider = connect(&snapshot.inputs.model).await?;
+            jobs::complete(snapshot, job, &provider, prepared).await
+        })
+        .await
+        .ok_or(RunError::PauseRequested)??;
     let storage = store.clone();
     let state = snapshot.clone();
     let request = job.clone();

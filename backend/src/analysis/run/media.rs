@@ -1,4 +1,5 @@
 use std::fs;
+use tokio_util::sync::CancellationToken;
 
 use super::super::{SentImage, materialize_frame};
 use super::{JobRecord, RunError, RunResult, RunSnapshot, RunStore, store};
@@ -17,6 +18,7 @@ pub fn prepare_images(
     store: &RunStore,
     snapshot: &RunSnapshot,
     job: &JobRecord,
+    pause: &CancellationToken,
 ) -> RunResult<PreparedImages> {
     let mut images = Vec::new();
     let mut reference_hashes = Vec::new();
@@ -25,7 +27,7 @@ pub fn prepare_images(
         reference_hashes.push((image.id.clone(), store::hash(&image.bytes)));
         images.push(image);
     }
-    let (candidates, sent_images) = candidates(store, snapshot, job)?;
+    let (candidates, sent_images) = candidates(store, snapshot, job, pause)?;
     images.extend(candidates);
     Ok(PreparedImages {
         images,
@@ -38,11 +40,15 @@ fn candidates(
     store: &RunStore,
     snapshot: &RunSnapshot,
     job: &JobRecord,
+    pause: &CancellationToken,
 ) -> RunResult<(Vec<StructuredImage>, Vec<SentImage>)> {
     let directory = store.directory(snapshot.inputs.id)?;
     let mut images = Vec::new();
     let mut sent_images = Vec::new();
     for id in &job.frame_ids {
+        if pause.is_cancelled() {
+            return Err(RunError::PauseRequested);
+        }
         let frame = snapshot
             .checkpoint
             .evidence

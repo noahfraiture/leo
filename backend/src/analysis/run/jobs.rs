@@ -39,6 +39,7 @@ pub fn prepare(
     store: &RunStore,
     snapshot: &RunSnapshot,
     job: &JobRecord,
+    pause: &tokio_util::sync::CancellationToken,
 ) -> RunResult<PreparedJob> {
     let (instructions, detail) = match job.kind {
         JobKind::Scan => (
@@ -67,7 +68,7 @@ pub fn prepare(
     let media = if job.kind == JobKind::Consolidate {
         super::media::PreparedImages::default()
     } else {
-        super::media::prepare_images(store, snapshot, job)?
+        super::media::prepare_images(store, snapshot, job, pause)?
     };
     let frames: Vec<_> = job
         .frame_ids
