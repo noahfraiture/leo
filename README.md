@@ -68,7 +68,7 @@ The initial scan samples each included camera every 1,000 ms. Including a camera
 
 Analysis runs save their model and evidence settings. Resume uses the saved run inputs.
 
-If participation metadata cannot be saved, camera recording continues, controls show the last saved selections, and Stop still works. After Stop, retained recordings with incomplete metadata appear in Analyze with an option to open their folder. A new recording session is allowed when media finalization succeeded. Actual recorder failures still require recovery.
+If participation metadata cannot be saved, camera recording continues, controls show the last saved selections, and Stop still works. After Stop, retained recordings with incomplete metadata appear in Recordings with an option to open their folder. A new recording session is allowed when media finalization succeeded. Actual recorder failures still require recovery.
 
 Leo reads settings schema 6 and session event schema 3. Opening schema 5 retains camera and storage settings and selects Standard. The next Save writes the new settings format.
 

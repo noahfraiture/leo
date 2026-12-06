@@ -4,7 +4,7 @@ November 28, 2026
 
 ## Try the review
 
-Open **Analyze → Recordings → Review example · Line a mug**. Start with **Choose a fluted liner** at **0:22–0:24**. The participant tears paper from a roll. The model marked it **Met**, although its own explanation identifies the wrong object. Expand **Instructor references** to compare it with the fluted liner in the demonstration and the captioned photo. Play or seek both student views using the shared timeline. Choose your judgment, optionally attach that time and a comment, then **Save and next**. The overall assessment becomes available after you review all three checkpoints.
+Open **Recordings → Review example · Line a mug** and select the original three-checkpoint analysis from **Previous analyses**. Start with **Choose a fluted liner** at **0:22–0:24**. The participant tears paper from a roll. The model marked it **Met**, although its own explanation identifies the wrong object. Expand **Instructor references** to compare it with the fluted liner in the demonstration and the captioned photo. Play or seek both student views using the shared timeline. Choose your judgment, optionally attach that time and a comment, then **Save and next**. The overall assessment becomes available after you review all three checkpoints.
 
 To try authoring, open **Exercise editor**, select **Choose a fluted liner**, and find **Sequence clips** directly below its requirement. **Play example** shows the saved 0:15.800–0:20.600 instructor clip. To add another, use **Select a clip from the demonstration**, set the start and end, then **Attach clip**.
 

@@ -4,7 +4,7 @@ mod layout;
 pub use layout::Layout;
 
 mod analyze;
-pub use analyze::Analyze;
+pub use analyze::{Recording, Recordings};
 
 mod monitor;
 pub use monitor::Monitor;

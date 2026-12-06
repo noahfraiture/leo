@@ -50,22 +50,23 @@ const stopSession = async () => {
     await waitFor(() => document.body.innerText.includes("Session idle"), "idle session", 45000);
 };
 
-const openAnalysis = async () => {
-    if (enabled("analysis-evaluate-tab")) return;
-    (await waitFor(() => Array.from(document.querySelectorAll("a"))
-        .find((candidate) => candidate.textContent.trim() === "Analyze"), "Analyze navigation")).click();
-    await waitFor(() => enabled("analysis-evaluate-tab"), "Analyze navigation tabs");
+const openPage = async (label, readyId) => {
+    const link = await waitFor(() => Array.from(document.querySelectorAll('nav[aria-label="Primary navigation"] a'))
+        .find((candidate) => candidate.textContent.trim() === label), label + " navigation");
+    link.click();
+    await waitFor(() => document.getElementById(readyId), label + " page");
+    await waitFor(() => currentSection() === label, label + " marked current in navigation");
 };
-
-const openSettings = async () => {
-    (await waitFor(() => Array.from(document.querySelectorAll("a"))
-        .find((link) => link.textContent.trim() === "Settings"), "Settings navigation")).click();
-    await waitFor(() => document.getElementById("application-settings-title"), "settings form");
+const currentSection = () => {
+    const active = document.querySelectorAll('nav[aria-label="Primary navigation"] a[aria-current]');
+    return active.length === 1 && active[0].textContent.trim();
 };
+const openExercises = () => openPage("Exercises", "exercise-selector");
+const openRecordings = () => openPage("Recordings", "completed-sessions-title");
+const openSettings = () => openPage("Settings", "application-settings-title");
 
 const configureExercise = async (twoCriteria = false) => {
-    await openAnalysis();
-    (await waitFor(() => enabled("analysis-configure-tab"), "Exercise editor tab")).click();
+    await openExercises();
     (await waitFor(() => enabled("exercise-create"), "create exercise")).click();
     await input(await waitFor(() => document.getElementById("exercise-name"), "exercise name"), "Operator workflow test");
     const requirements = ["Keep movement controlled. Pauses are allowed."];
@@ -89,7 +90,7 @@ const configureExercise = async (twoCriteria = false) => {
     await waitFor(() => document.body.innerText.includes("Exercise ready for analysis."), "published exercise");
 };
 
-const recordingRow = () => document.querySelector('button[aria-label^="Session "]');
+const recordingRow = () => document.querySelector('a[aria-label^="Session "]');
 
 const refreshRecordings = async () => {
     const refresh = await waitFor(() => enabled("session-refresh"), "recording list refresh");
@@ -105,10 +106,11 @@ const refreshRecordings = async () => {
 };
 
 const beginAnalysis = async () => {
-    (await waitFor(() => enabled("analysis-evaluate-tab"), "Recordings tab")).click();
+    await openRecordings();
     await refreshRecordings();
     (await waitFor(recordingRow, "completed recording in the inbox")).click();
     const launch = await waitFor(() => enabled("analysis-start") || enabled("analysis-new"), "analysis launch for the recording");
+    if (currentSection() !== "Recordings") throw new Error("Recording detail lost its navigation section");
     if (launch.id === "analysis-new") launch.click();
     (await waitFor(() => enabled("analysis-start"), "start analysis for the selected recording")).click();
 };
@@ -207,6 +209,7 @@ const verifyRunHistory = async (reviewedRun) => {
     }
 
     (await waitFor(() => enabled("analysis-back"), "back to Recordings")).click();
+    await waitFor(() => currentSection() === "Recordings", "Recordings stays current after returning to the list");
     (await waitFor(() => {
         const row = recordingRow();
         return row?.getAttribute("aria-label").includes("Ready for review") && row;
@@ -241,8 +244,7 @@ const completeAnalysis = async () => {
     }
     await startSession();
     await sleep(4000);
-    await openAnalysis();
-    document.getElementById("analysis-evaluate-tab").click();
+    await openRecordings();
     await refreshRecordings();
     if (recordingRow() || document.body.innerText.includes("Recordings needing repair")) {
         throw new Error("The active recording appeared in the completed recording list");
@@ -422,8 +424,8 @@ const settingsText = async () => {
         settingsPage.scrollTop = settingsPage.scrollHeight;
         await waitFor(() => settingsPage.scrollTop > 0, "scrolled Settings form");
     }
-    await openAnalysis();
-    await waitFor(() => document.querySelector("main").scrollTop === 0, "Analyze opens at its heading");
+    await openRecordings();
+    await waitFor(() => document.querySelector("main").scrollTop === 0, "Recordings opens at its heading");
     await openSettings();
     await waitFor(() => document.getElementById("camera-1-name")?.value === "abc"
         && document.getElementById("settings-recorder-timeout")?.value === "123", "saved Settings drafts restored after navigation");

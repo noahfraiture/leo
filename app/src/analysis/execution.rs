@@ -21,7 +21,8 @@ pub fn start(
     preset: backend::runtime::ModelPreset,
 ) {
     let prepared = (|| {
-        let directory = selected_directory(context, operator, session_id, None)?;
+        let directory =
+            selected_directory(context, operator, &router().current(), session_id, None)?;
         let page = context.state.read();
         let revision = exercises
             .state
@@ -100,7 +101,13 @@ pub fn resume(
     session_id: Uuid,
     run_id: Uuid,
 ) {
-    let directory = match selected_directory(context, operator, session_id, Some(run_id)) {
+    let directory = match selected_directory(
+        context,
+        operator,
+        &router().current(),
+        session_id,
+        Some(run_id),
+    ) {
         Ok(directory) => directory,
         Err(error) => {
             show_error(context, session_id, error);
@@ -158,6 +165,7 @@ async fn execute(
 fn selected_directory(
     context: AnalysisContext,
     operator: Signal<OperatorState>,
+    route: &crate::Route,
     expected: Uuid,
     run_id: Option<Uuid>,
 ) -> Result<std::path::PathBuf, String> {
@@ -168,7 +176,7 @@ fn selected_directory(
     if operator.running_analysis_id.is_some() {
         return Err("Another analysis is already running.".into());
     }
-    if operator.selected_session_id != Some(expected) {
+    if !matches!(route, crate::Route::Recording { session_id } if *session_id == expected) {
         return Err(
             "The selected recording changed. Start again from its current selection.".into(),
         );
@@ -190,9 +198,7 @@ fn selected_directory(
     if session.is_some_and(|session| session.loading) {
         return Err("Wait for this recording's saved history to finish loading.".into());
     }
-    if page.tab != super::AnalysisTab::Evaluate
-        || session.and_then(|session| session.selected_run_id) != run_id
-    {
+    if session.and_then(|session| session.selected_run_id) != run_id {
         return Err(
             "The analysis selection changed. Use the controls for the current recording and run."
                 .into(),

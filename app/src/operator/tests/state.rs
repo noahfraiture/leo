@@ -306,10 +306,6 @@ fn stop_transitions_active_to_stopping_then_idle_and_refreshes() {
             .all(|camera| camera.recorder_status == RecorderStatus::Stopped)
     );
     assert_eq!(harness.workflow.sessions.len(), 1);
-    assert_eq!(
-        harness.workflow.selected_session_id,
-        Some(harness.workflow.sessions[0].stored.session.id)
-    );
     assert!(harness.workflow.begin_session_refresh().is_some());
 
     harness.shutdown();
@@ -570,7 +566,7 @@ fn participation_is_written_before_display_state_changes() {
 }
 
 #[test]
-fn refresh_sessions_preserves_an_older_selection() {
+fn refresh_includes_new_recordings_in_reverse_chronological_order() {
     let mut harness = Harness::new();
     let oldest = Uuid::from_u128(21);
     let middle = Uuid::from_u128(22);
@@ -593,7 +589,6 @@ fn refresh_sessions_preserves_an_older_selection() {
         .workflow
         .refresh_sessions()
         .expect("initial refresh should succeed");
-    harness.workflow.selected_session_id = Some(oldest);
     write_session(
         &harness.workflow.session_root,
         "newest",
@@ -607,7 +602,6 @@ fn refresh_sessions_preserves_an_older_selection() {
         .refresh_sessions()
         .expect("second refresh should succeed");
 
-    assert_eq!(harness.workflow.selected_session_id, Some(oldest));
     assert_eq!(
         harness
             .workflow
@@ -622,7 +616,7 @@ fn refresh_sessions_preserves_an_older_selection() {
 }
 
 #[test]
-fn background_catalogue_refresh_preserves_selection_changed_while_loading() {
+fn a_background_catalogue_refresh_admits_only_one_request_at_a_time() {
     let mut harness = Harness::new();
     let oldest = Uuid::from_u128(31);
     let newest = Uuid::from_u128(32);
@@ -644,11 +638,9 @@ fn background_catalogue_refresh_preserves_selection_changed_while_loading() {
     let (id, root) = harness.workflow.begin_session_refresh().unwrap();
     assert!(harness.workflow.begin_session_refresh().is_none());
     let catalogue = backend::session::list_sessions(&root).unwrap();
-    harness.workflow.selected_session_id = Some(oldest);
 
     harness.workflow.finish_session_refresh(id, Ok(catalogue));
 
-    assert_eq!(harness.workflow.selected_session_id, Some(oldest));
     assert!(harness.workflow.session_refresh_id.is_none());
     harness.shutdown();
 }
@@ -664,8 +656,8 @@ fn delayed_catalogue_result_cannot_hide_newer_completed_recordings() {
 
     harness.workflow.finish_session_refresh(id, Ok(stale));
 
-    assert_eq!(harness.workflow.selected_session_id, Some(newest));
     assert_eq!(harness.workflow.sessions.len(), 1);
+    assert_eq!(harness.workflow.sessions[0].stored.session.id, newest);
     assert!(harness.workflow.session_refresh_id.is_none());
     harness.shutdown();
 }
@@ -688,8 +680,8 @@ fn catalogue_refresh_failure_releases_admission_and_preserves_current_rows() {
         .workflow
         .finish_session_refresh(id, Err("Catalogue unavailable".into()));
 
-    assert_eq!(harness.workflow.selected_session_id, Some(session_id));
     assert_eq!(harness.workflow.sessions.len(), 1);
+    assert_eq!(harness.workflow.sessions[0].stored.session.id, session_id);
     assert!(
         harness
             .workflow

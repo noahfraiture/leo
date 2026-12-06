@@ -1,5 +1,5 @@
 use super::navigation::Navigation;
-use crate::{Route, RuntimeAvailability, operator::OperatorState};
+use crate::{Route, RuntimeAvailability, operator::OperatorState, views::SettingsContext};
 use dioxus::prelude::*;
 
 /// All routes share a header and page. Setup and recovery can render before the recorder starts.
@@ -8,15 +8,21 @@ pub fn Layout() -> Element {
     let route = use_route::<Route>();
     let availability = use_context::<RuntimeAvailability>();
     let ready = matches!(availability, RuntimeAvailability::Ready { .. });
+    let settings = use_context::<SettingsContext>();
     rsx! {
         div { class: "flex h-screen flex-col",
-            Navigation { analysis_open: ready && matches!(route, Route::Analyze {}) }
+            Navigation {}
             // A new route starts at its heading even when the previous page was scrolled to the bottom.
             for page in [route] {
                 main { key: "{page}", id: "body", class: "min-h-0 flex-1 overflow-y-auto",
                     div { class: "page-width flex flex-col gap-4 pt-5 pb-10 sm:pt-7",
                         if ready && !matches!(page, Route::Settings {}) {
                             OperatorAlert {}
+                            if !matches!(page, Route::Monitor {})
+                                && let Some(error) = &settings.state.read().preset_error
+                            {
+                                p { class: "alert alert-warning", role: "alert", "{error}" }
+                            }
                         }
                         {route_content(page, availability.clone())}
                     }
@@ -28,22 +34,23 @@ pub fn Layout() -> Element {
 
 fn route_content(route: Route, availability: RuntimeAvailability) -> Element {
     use RuntimeAvailability::{Failed, Ready, SetupRequired};
-    let failure = match (&route, availability) {
-        (Route::Monitor {}, Ready { camera_count: 0 }) => {
+    let title = match route {
+        Route::Settings {} => return rsx! { Outlet::<Route> {} },
+        Route::Monitor {} if matches!(availability, Ready { camera_count: 0 }) => {
             return settings_prompt(
                 "No cameras are configured",
                 "Add a camera in Settings, save, then restart Leo before recording.",
                 None,
             );
         }
-        (Route::Settings {}, _) | (_, Ready { .. }) => return rsx! { Outlet::<Route> {} },
-        (_, Failed { message }) => Some(message),
-        (_, SetupRequired) => None,
+        Route::Monitor {} => "Monitor is unavailable",
+        Route::Exercises {} => "Exercises are unavailable",
+        Route::Recordings {} | Route::Recording { .. } => "Recordings are unavailable",
     };
-    let title = if matches!(route, Route::Monitor {}) {
-        "Monitor is unavailable"
-    } else {
-        "Analyze is unavailable"
+    let failure = match availability {
+        Ready { .. } => return rsx! { Outlet::<Route> {} },
+        Failed { message } => Some(message),
+        SetupRequired => None,
     };
     settings_prompt(
         title,

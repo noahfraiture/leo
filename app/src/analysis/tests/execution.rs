@@ -47,10 +47,7 @@ fn with_contexts(test: impl FnOnce(&mut VirtualDom, Contexts)) {
         },
     );
     dom.rebuild(&mut NoOpMutations);
-    let (mut analysis, operator) = contexts.borrow().unwrap();
-    analysis.state.write().tab = super::super::AnalysisTab::Evaluate;
-    let contexts = (analysis, operator);
-    test(&mut dom, contexts);
+    test(&mut dom, contexts.borrow().unwrap());
     drop(dom);
     runtime.shutdown().unwrap();
 }
@@ -116,7 +113,7 @@ fn select_completed_recording(mut operator: Signal<OperatorState>) -> (Uuid, Pat
         .unwrap();
     backend::session::mark_recording_complete(&directory).unwrap();
     operator.write().refresh_sessions().unwrap();
-    let session_id = operator.read().selected_session_id.unwrap();
+    let session_id = operator.read().sessions[0].stored.session.id;
     (session_id, directory)
 }
 
@@ -124,6 +121,7 @@ fn select_completed_recording(mut operator: Signal<OperatorState>) -> (Uuid, Pat
 fn changed_recording_folder_cannot_admit_work_from_its_old_cached_history() {
     with_contexts(|dom, (mut context, operator)| {
         let (session_id, _) = select_completed_recording(operator);
+        let route = crate::Route::Recording { session_id };
         let run_id = Uuid::new_v4();
         dom.in_runtime(|| {
             let mut page = context.state.write();
@@ -139,7 +137,7 @@ fn changed_recording_folder_cannot_admit_work_from_its_old_cached_history() {
         });
 
         for run in [None, Some(run_id)] {
-            assert!(selected_directory(context, operator, session_id, run).is_err());
+            assert!(selected_directory(context, operator, &route, session_id, run).is_err());
         }
         assert_eq!(
             context.state.read().sessions[&session_id].directory,
@@ -154,6 +152,7 @@ fn changed_recording_folder_cannot_admit_work_from_its_old_cached_history() {
 fn history_loading_blocks_new_and_existing_run_work() {
     with_contexts(|dom, (mut context, operator)| {
         let (session_id, directory) = select_completed_recording(operator);
+        let route = crate::Route::Recording { session_id };
         dom.in_runtime(|| {
             context
                 .state
@@ -162,7 +161,7 @@ fn history_loading_blocks_new_and_existing_run_work() {
                 .unwrap();
         });
         for run in [None, Some(Uuid::new_v4())] {
-            assert!(selected_directory(context, operator, session_id, run).is_err());
+            assert!(selected_directory(context, operator, &route, session_id, run).is_err());
         }
     });
 }
@@ -171,12 +170,23 @@ fn history_loading_blocks_new_and_existing_run_work() {
 fn existing_run_work_requires_an_available_cached_run() {
     with_contexts(|dom, (mut context, operator)| {
         let (session_id, directory) = select_completed_recording(operator);
+        let route = crate::Route::Recording { session_id };
         let run_id = Uuid::new_v4();
+        assert!(
+            selected_directory(
+                context,
+                operator,
+                &crate::Route::Recordings {},
+                session_id,
+                None
+            )
+            .is_err()
+        );
         assert_eq!(
-            selected_directory(context, operator, session_id, None).unwrap(),
+            selected_directory(context, operator, &route, session_id, None).unwrap(),
             directory
         );
-        assert!(selected_directory(context, operator, session_id, Some(run_id)).is_err());
+        assert!(selected_directory(context, operator, &route, session_id, Some(run_id)).is_err());
         dom.in_runtime(|| {
             let mut page = context.state.write();
             page.apply_snapshot(super::super::test_snapshot(
@@ -189,17 +199,17 @@ fn existing_run_work_requires_an_available_cached_run() {
             session.selected_run_id = Some(run_id);
         });
         assert_eq!(
-            selected_directory(context, operator, session_id, Some(run_id)).unwrap(),
+            selected_directory(context, operator, &route, session_id, Some(run_id)).unwrap(),
             directory
         );
         // A queued Start now belongs to the previous setup view.
-        assert!(selected_directory(context, operator, session_id, None).is_err());
+        assert!(selected_directory(context, operator, &route, session_id, None).is_err());
         {
             let mut page = context.state.write();
             let session = page.sessions.get_mut(&session_id).unwrap();
             session.runs.get_mut(&run_id).unwrap().available = false;
         }
-        assert!(selected_directory(context, operator, session_id, Some(run_id)).is_err());
+        assert!(selected_directory(context, operator, &route, session_id, Some(run_id)).is_err());
         context
             .state
             .write()
@@ -208,7 +218,7 @@ fn existing_run_work_requires_an_available_cached_run() {
             .unwrap()
             .selected_run_id = None;
         assert_eq!(
-            selected_directory(context, operator, session_id, None).unwrap(),
+            selected_directory(context, operator, &route, session_id, None).unwrap(),
             directory
         );
     });
@@ -218,6 +228,7 @@ fn existing_run_work_requires_an_available_cached_run() {
 fn pending_review_decision_blocks_only_its_existing_runs_model_actions() {
     with_contexts(|dom, (mut context, operator)| {
         let (session_id, directory) = select_completed_recording(operator);
+        let route = crate::Route::Recording { session_id };
         let run_id = Uuid::new_v4();
         let other_run = Uuid::new_v4();
         dom.in_runtime(|| {
@@ -234,7 +245,7 @@ fn pending_review_decision_blocks_only_its_existing_runs_model_actions() {
             session.selected_run_id = Some(run_id);
             session.runs.get_mut(&run_id).unwrap().saving_review = true;
         });
-        assert!(selected_directory(context, operator, session_id, Some(run_id)).is_err());
+        assert!(selected_directory(context, operator, &route, session_id, Some(run_id)).is_err());
         for run in [None, Some(other_run)] {
             context
                 .state
@@ -243,9 +254,11 @@ fn pending_review_decision_blocks_only_its_existing_runs_model_actions() {
                 .get_mut(&session_id)
                 .unwrap()
                 .selected_run_id = run;
-            assert!(selected_directory(context, operator, session_id, Some(run_id)).is_err());
+            assert!(
+                selected_directory(context, operator, &route, session_id, Some(run_id)).is_err()
+            );
             assert_eq!(
-                selected_directory(context, operator, session_id, run).unwrap(),
+                selected_directory(context, operator, &route, session_id, run).unwrap(),
                 directory
             );
         }
@@ -267,7 +280,7 @@ fn pending_review_decision_blocks_only_its_existing_runs_model_actions() {
             .unwrap()
             .saving_review = false;
         assert_eq!(
-            selected_directory(context, operator, session_id, Some(run_id)).unwrap(),
+            selected_directory(context, operator, &route, session_id, Some(run_id)).unwrap(),
             directory
         );
     });

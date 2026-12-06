@@ -1,6 +1,10 @@
 use dioxus::prelude::*;
 
-use crate::views::{Analyze, Layout, Monitor, Settings};
+use crate::{
+    exercises::ExerciseEditor as Exercises,
+    views::{Layout, Monitor, Recording, Recordings, Settings},
+};
+use uuid::Uuid;
 
 /// Routes rendered inside the shared desktop layout.
 #[derive(Debug, Clone, Routable, PartialEq)]
@@ -10,8 +14,15 @@ pub enum Route {
         #[route("/")]
         Monitor {},
 
-        #[route("/analyze")]
-        Analyze {},
+        #[redirect("/analyze", || Route::Recordings {})]
+        #[route("/recordings")]
+        Recordings {},
+
+        #[route("/recordings/:session_id")]
+        Recording { session_id: Uuid },
+
+        #[route("/exercises")]
+        Exercises {},
 
         #[route("/settings")]
         Settings {},

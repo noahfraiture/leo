@@ -55,7 +55,7 @@ h2 { font-size: 1.55rem; }
     color: #deebe3;
     cursor: pointer;
 }
-.app-bar :is(a, button):hover, .app-bar [aria-current="page"] {
+.app-bar :is(a, button):hover, .app-bar [aria-current] {
     background: #31594b;
     color: white;
 }

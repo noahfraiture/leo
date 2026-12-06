@@ -49,7 +49,7 @@ Preview and recording make independent RTSP/TCP connections. Preview availabilit
 | `analysis::evidence` | Reuses recorded sampling schedules, resolves source identities, extracts student images and prepares camera playback segments on a shared recording clock. |
 | `media::process` | Bounds file-producing media conversions and owns child cleanup on completion, timeout, polling errors, and normal desktop shutdown. |
 | `analysis::run` | Freezes inputs, scans each window once for all criteria, consolidates observations, optionally rechecks one episode, and saves separate operator review history. |
-| `analysis::session` / `analyzer` | Historical single-model evaluator retained for reproducible prior experiments; not the desktop Analyze flow. |
+| `analysis::session` / `analyzer` | Historical single-model evaluator retained for reproducible prior experiments; separate from desktop recording review. |
 
 `recording::recorder` remains one module despite its size. Its command actor, camera supervisors, FFmpeg attempt pump, and cleanup paths share stop and fault ownership. Splitting them would require a wider process-lifecycle API without removing state-machine complexity. About three fifths of the file is colocated concurrency and cleanup coverage.
 
@@ -96,11 +96,11 @@ A missing file opens Settings with a zero-camera draft. An unreadable file, unsu
 
 Every shell branch receives `RuntimeAvailability` and `SettingsContext`. Concrete `ResolvedSettings`, `PreviewState`, `RecorderBootstrap`, and initial operator-state contexts exist only in the ready branch; `ReadyApp` alone takes the recorder event receiver and provides `Signal<OperatorState>`. Setup, failed, and ready Settings routes therefore never require operational contexts. Missing settings initially select Settings. A runtime failure after valid settings initially selects Monitor, where the failure and a Settings link remain visible.
 
-Zero cameras is a ready runtime: Leo skips MediaMTX, retains catalogue discovery and Analyze, omits Start from Monitor, and independently rejects an attempted empty start before creating session storage. Preview startup failure is warning-only: it produces ready operator state with recovery guidance, and recording remains available.
+Zero cameras is a ready runtime: Leo skips MediaMTX, retains the recording catalogue and exercise editor, omits Start from Monitor, and independently rejects an attempted empty start before creating session storage. Preview startup failure is warning-only: it produces ready operator state with recovery guidance, and recording remains available.
 
 The desktop event-loop owner retains the local inference runtime, `RecorderRuntime`, the preview `Bridge`, and `LogGuard`. On normal loop destruction it stops the model server, then closes analysis conversion admission and stops and reaps registered converter children, including conversions running on blocking workers. It then requests recorder shutdown, interrupts in-progress readiness or finalization, stops or kills and reaps children, joins the management thread, stops and reaps MediaMTX, and drops the log guard so queued JSON events flush.
 
-`ReadyApp` owns the single recorder event receiver and allocates one `Signal<OperatorState>` in Dioxus's root scope above the router. Root-scoped session and analysis futures own work across awaits, so changing between Monitor and Analyze cannot cancel recording finalization or model analysis. Recorder threads communicate with UI state only through the event channel.
+`ReadyApp` owns the single recorder event receiver and allocates one `Signal<OperatorState>` in Dioxus's root scope above the router. Root-scoped session and analysis futures own work across awaits, so capture finalization and model analysis continue when the instructor changes pages. Recorder threads communicate with UI state only through the event channel. The navigation bar always exposes Monitor, Recordings, Exercises and Settings. A recording review has its own route, `/recordings/:session_id`, so Back and the Recordings link return to the catalogue while preserving drafts.
 
 Start reserves its transition synchronously, then a worker creates exclusive staging directories before the recorder starts. The initial metadata write and failed-start directory cleanup also run on workers. Every continuation rechecks ownership before proceeding or publishing, so a late startup failure cannot delete a fault-owned folder or replace its warning.
 
@@ -160,7 +160,7 @@ Event schema 3 includes a contiguous sequence number, session UUID, UTC audit ti
 | Include or exclude a camera | `SetCameraParticipation` writes `camera_participation_changed`. | None; the camera keeps recording. | Starts or ends that camera's sampling period at the event offset. |
 | Stop | `EndSession` writes `session_ended` before the app separately stops the recorder. | The action itself does not control FFmpeg. | Establishes the exclusive end of the sampling timeline. |
 
-Session selection, route navigation, checklist edits, and Analyze do not append operator events. `SessionController::apply` flushes and synchronizes each JSONL line before returning. For participation changes, the workflow updates corresponding UI state only after that call succeeds.
+Browsing recordings, editing exercises and reviewing analysis results do not append operator events. `SessionController::apply` flushes and synchronizes each JSONL line before returning. For participation changes, the workflow updates corresponding UI state only after that call succeeds.
 
 ### Disconnect And Reconnect
 
@@ -235,7 +235,7 @@ In practice, the files form a small commit protocol:
 
 `Session::load` reconstructs state by replaying `events.jsonl`; there is no separate mutable session snapshot. The catalogue requires both a valid ended log and the completion marker. Analysis then combines that replayed timeline with the finalized segments, so moving the whole completed directory does not change the plan identity.
 
-The catalogue also returns direct recording folders with missing or invalid metadata as incomplete. Copied folders sharing a session ID are all unavailable until only one remains in the catalogue, so selection and cached analysis cannot target the wrong folder. A saved run copied under a different recording is listed as unavailable and cannot update that recording's history or another recording's cached corrections. Original files remain in place. Analyze offers folder access without treating these as analyzable sessions. Manual refresh runs in a root-owned background task, preserving later selection changes and rejecting results superseded by newer discovery. No automatic repair or crash-continuity subsystem is provided.
+The catalogue also returns direct recording folders with missing or invalid metadata as incomplete. Copied folders sharing a session ID are all unavailable until only one remains in the catalogue, so selection and cached analysis cannot target the wrong folder. A saved run copied under a different recording is listed as unavailable and cannot update that recording's history or another recording's cached corrections. Original files remain in place. Recordings offers folder access for incomplete sessions. Manual refresh runs in a root-owned background task, preserving later selection changes and rejecting results superseded by newer discovery. No automatic repair or crash-continuity subsystem is provided.
 
 Discovery scans direct children only and rejects symbolic links. A completed session requires both a valid ended event log and the marker. Finalized segment discovery accepts only direct regular files whose names are numeric UTC milliseconds with exact `.mkv` extension. It ignores partial and unrelated files, probes duration, rejects duplicate starts and same-camera overlap, and sorts by stable camera ID and start time.
 
@@ -256,7 +256,7 @@ The recording scenarios drive the production desktop entry point and two fixture
 | Coverage | What is real | What is substituted or absent |
 | --- | --- | --- |
 | Workspace and operator tests | Session persistence, state transitions, catalogue rules, sampling plans, checkpoints, and failure handling. | External processes are isolated where the test does not need media. |
-| Dioxus SSR render tests | Monitor and Analyze controls plus projections of prepared operator states on both routes. | No DOM-event dispatch, native webview, browser media stack, or mouse automation; operator actions are covered separately by state and task tests. |
+| Dioxus SSR render tests | Monitor, exercise preparation, recording review and their navigation with prepared operator state. | No DOM-event dispatch, native webview, browser media stack, or mouse automation; operator actions are covered separately by state and task tests. |
 | Virtual-camera and recorder checks | MediaMTX, RTSP/TCP, two simultaneous readers, FFmpeg stream copy, playable MKV output, reconnect, and process cleanup. | Fixture video replaces physical cameras. |
 | Local analysis check | Completed session directory, real FFprobe/FFmpeg extraction, gap-aware planning, durable callbacks, and checkpoint output. | A deterministic Rig mock replaces the model provider. |
 | Desktop E2E scenarios | Two fixture-camera processes, WKWebView and Dioxus event handlers, FFmpeg recording, Stop finalization, session discovery, local extraction, production OpenAI HTTP transport, checkpoint recovery, degraded preview handling, results UI, and shutdown. | The fixed pair is a test setup; fixture video and a loopback OpenAI-compatible server are the default, and DOM events are programmatic rather than OS pointer events. |

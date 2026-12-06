@@ -1,53 +1,26 @@
-use crate::{
-    Route,
-    analysis::{AnalysisContext, AnalysisTab},
-};
+use crate::Route;
 use dioxus::prelude::*;
 
-/// The desktop header exposes the two instructor workflows while Analyze is open.
+/// The same destinations remain available while preparing, recording and reviewing an exercise.
 #[component]
-pub fn Navigation(analysis_open: bool) -> Element {
+pub fn Navigation() -> Element {
+    let route = use_route::<Route>();
+    let viewing_recording = matches!(route, Route::Recording { .. });
     rsx! {
         header { class: "app-bar",
             nav {
-                id: "navbutton",
                 class: "page-width flex flex-wrap items-center gap-x-2 gap-y-1 py-2 sm:gap-x-4",
                 aria_label: "Primary navigation",
                 span { class: "text-2xl font-bold tracking-tight", "Leo" }
-                if analysis_open {
-                    AnalysisTabs {}
+                Link { to: Route::Monitor {}, "Monitor" }
+                // Link sets aria-current itself on an exact match. Keep the section override on a separate node.
+                if viewing_recording {
+                    Link { key: "{viewing_recording}", to: Route::Recordings {}, aria_current: "location", "Recordings" }
                 } else {
-                    Link { to: Route::Analyze {}, "Analyze" }
+                    Link { key: "{viewing_recording}", to: Route::Recordings {}, "Recordings" }
                 }
-                div { class: "ml-auto flex gap-1",
-                    Link { to: Route::Monitor {}, "Monitor" }
-                    Link { to: Route::Settings {}, "Settings" }
-                }
-            }
-        }
-    }
-}
-
-/// Only the ready Analyze route provides the editor and recording review actions.
-#[component]
-fn AnalysisTabs() -> Element {
-    let AnalysisContext { mut state } = use_context();
-    let active = match state.read().tab {
-        AnalysisTab::Configure => AnalysisTab::Configure,
-        AnalysisTab::Recordings | AnalysisTab::Evaluate => AnalysisTab::Recordings,
-    };
-    rsx! {
-        div { class: "flex gap-1", role: "group", aria_label: "Analysis workspace",
-            for (id, label, target) in [
-                ("analysis-configure-tab", "Exercise editor", AnalysisTab::Configure),
-                ("analysis-evaluate-tab", "Recordings", AnalysisTab::Recordings),
-            ] {
-                button {
-                    id,
-                    aria_current: (target == active).then_some("page"),
-                    onclick: move |_| state.write().tab = target,
-                    "{label}"
-                }
+                Link { to: Route::Exercises {}, "Exercises" }
+                Link { to: Route::Settings {}, class: "ml-auto", "Settings" }
             }
         }
     }

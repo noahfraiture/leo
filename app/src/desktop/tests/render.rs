@@ -79,21 +79,27 @@ fn zero_camera_runtime_keeps_analysis_available_without_recording() {
     assert!(monitor.contains("No cameras are configured"), "{monitor}");
     assert!(!monitor.contains("Start session"), "{monitor}");
 
-    let analyze =
-        RenderHarness::with_cameras(Vec::new()).render_at(PreviewState::NoCameras, "/analyze");
-    assert!(analyze.contains("analysis-evaluate-tab"), "{analyze}");
+    let recordings =
+        RenderHarness::with_cameras(Vec::new()).render_at(PreviewState::NoCameras, "/recordings");
+    assert!(
+        recordings.contains("No completed sessions found."),
+        "{recordings}"
+    );
 }
 
 #[test]
 fn primary_navigation_links_every_route_and_marks_the_current_one() {
     for (route, current) in [
         ("/", "Monitor"),
+        ("/recordings", "Recordings"),
+        (
+            "/recordings/00000000-0000-0000-0000-000000000001",
+            "Recordings",
+        ),
+        ("/exercises", "Exercises"),
         ("/settings", "Settings"),
-        ("/analyze", "Recordings"),
     ] {
-        let mut harness = RenderHarness::new();
-        harness.analysis.tab = crate::analysis::AnalysisTab::Evaluate;
-        let html = harness.render_at(ready_preview(), route);
+        let html = RenderHarness::new().render_at(ready_preview(), route);
         let nav = html
             .split_once("<nav")
             .unwrap()
@@ -102,17 +108,17 @@ fn primary_navigation_links_every_route_and_marks_the_current_one() {
             .unwrap()
             .0;
         assert!(nav.contains(r#"aria-label="Primary navigation""#));
-        assert_eq!(nav.matches(r#"aria-current="page""#).count(), 1, "{nav}");
-        let current_tag = if route == "/analyze" {
-            assert!(nav.contains("Exercise editor"));
-            opening_tag_before(nav, "button", current)
-        } else {
-            assert!(opening_tag_before(nav, "a", "Analyze").contains(r#"href="/analyze""#));
-            opening_tag_before(nav, "a", current)
-        };
-        assert!(current_tag.contains(r#"aria-current="page""#), "{nav}");
-        assert!(opening_tag_before(nav, "a", "Monitor").contains(r#"href="/""#));
-        assert!(opening_tag_before(nav, "a", "Settings").contains(r#"href="/settings""#));
+        assert_eq!(nav.matches("aria-current=").count(), 1, "{nav}");
+        for (page, path) in [
+            ("Monitor", "/"),
+            ("Recordings", "/recordings"),
+            ("Exercises", "/exercises"),
+            ("Settings", "/settings"),
+        ] {
+            let link = opening_tag_before(nav, "a", page);
+            assert!(link.contains(&format!(r#"href="{path}""#)), "{nav}");
+            assert_eq!(link.contains("aria-current="), page == current, "{nav}");
+        }
     }
 }
 
@@ -121,9 +127,10 @@ fn runtime_failure_keeps_guidance_and_saved_settings_available() {
     let temporary = tempfile::tempdir().expect("temporary settings root should be created");
     let (store, resolved) = settings_snapshot(temporary.path());
 
-    for (route, name) in [
-        (Route::Monitor {}, "Monitor"),
-        (Route::Analyze {}, "Analyze"),
+    for (route, message) in [
+        (Route::Monitor {}, "Monitor is unavailable"),
+        (Route::Recordings {}, "Recordings are unavailable"),
+        (Route::Exercises {}, "Exercises are unavailable"),
     ] {
         let html = render_app(
             Bootstrap::Failed {
@@ -135,7 +142,7 @@ fn runtime_failure_keeps_guidance_and_saved_settings_available() {
                 initial_route: route,
             },
         );
-        assert!(html.contains(&format!("{name} is unavailable")), "{html}");
+        assert!(html.contains(message), "{html}");
         assert!(html.contains("Recorder preflight failed."), "{html}");
         assert!(!html.contains("loaded-secret-key"), "{html}");
         assert!(!html.contains("rtsp://"), "{html}");
@@ -163,7 +170,10 @@ fn runtime_failure_keeps_guidance_and_saved_settings_available() {
 
 #[test]
 fn operator_failure_alert_precedes_route_content() {
-    for (path, content) in [("/", "Camera monitor"), ("/analyze", "analysis-content")] {
+    for (path, content) in [
+        ("/", "Camera monitor"),
+        ("/recordings", "completed-sessions-title"),
+    ] {
         let mut harness = RenderHarness::new();
         harness.operator_mut().message = Some("The requested action failed".into());
 

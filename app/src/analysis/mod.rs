@@ -11,7 +11,7 @@ pub use execution::{resume, start};
 pub use playback::{PlaybackSource, seek_playback};
 pub use references::load_references;
 pub use review::{save_assessment, save_checkpoint};
-pub use state::{AnalysisContext, AnalysisPageState, AnalysisTab, use_analysis_context};
+pub use state::{AnalysisContext, AnalysisPageState, use_analysis_context};
 pub use storage::load_session;
 
 #[cfg(test)]

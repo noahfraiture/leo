@@ -1,7 +1,6 @@
 // Exercise scenarios share the native driver helpers and disposable filesystem.
 const prepareAndReviewExercise = async () => {
-    await openAnalysis();
-    (await waitFor(() => enabled("analysis-configure-tab"), "Exercise editor tab")).click();
+    await openExercises();
     await waitFor(() => document.getElementById("exercise-name")?.value === "Prepare a sample", "seeded exercise");
     await input(document.querySelector('article[data-reference-id] input'), "The yellow sample box.");
     button("Add checkpoint").click();
@@ -78,8 +77,7 @@ const prepareAndReviewExercise = async () => {
 };
 
 const recoverExerciseLibrary = async () => {
-    await openAnalysis();
-    (await waitFor(() => enabled("analysis-configure-tab"), "Exercise editor tab")).click();
+    await openExercises();
     const choose = async (name) => {
         const option = await waitFor(() => Array.from(document.getElementById("exercise-selector")?.options ?? [])
             .find((option) => option.textContent === name), "saved exercise "+name);

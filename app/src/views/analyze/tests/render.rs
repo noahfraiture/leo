@@ -1,5 +1,5 @@
 use crate::{
-    analysis::{AnalysisTab, test_snapshot},
+    analysis::test_snapshot,
     test_support::{RenderHarness, START_UTC_MS, assert_button_disabled, ready_preview},
 };
 use backend::{
@@ -24,7 +24,7 @@ fn run_settings_summary_shows_frozen_limits_instead_of_current_model_settings() 
     run.inputs.model.provider.base_url = "https://private.saved.example/v1".into();
     let mut harness = prepared(session_id, Some(run));
     harness.workflow.preset = backend::runtime::ModelPreset::FastPreview;
-    let html = harness.render_at(ready_preview(), "/analyze");
+    let html = render_recording(harness);
     let summary = html
         .split("Settings saved with this run")
         .nth(1)
@@ -94,8 +94,6 @@ fn prepared(session_id: Uuid, snapshot: Option<RunSnapshot>) -> RenderHarness {
         START_UTC_MS,
     );
     harness.operator_mut().refresh_sessions().unwrap();
-    harness.operator_mut().selected_session_id = Some(session_id);
-    harness.analysis.tab = AnalysisTab::Evaluate;
     let session = harness.analysis.sessions.entry(session_id).or_default();
     session.directory = directory;
     session.loaded = true;
@@ -150,7 +148,7 @@ fn a_damaged_frozen_picture_leaves_the_other_picture_visible() {
             vec![damaged, good],
         );
 
-    let html = harness.render_at(ready_preview(), "/analyze");
+    let html = render_recording(harness);
     assert!(html.contains("Could not open Broken label."));
     assert!(html.contains("alt=\"Yellow sample box\""));
     assert!(html.contains("src=\"data:image/png;base64,"));
@@ -158,9 +156,8 @@ fn a_damaged_frozen_picture_leaves_the_other_picture_visible() {
 
 #[test]
 fn recording_inbox_does_not_require_a_published_exercise() {
-    let mut harness = RenderHarness::new();
-    harness.analysis.tab = AnalysisTab::Recordings;
-    let html = harness.render_at(ready_preview(), "/analyze");
+    let harness = RenderHarness::new();
+    let html = harness.render_at(ready_preview(), "/recordings");
     assert!(html.contains("No completed sessions found."));
     assert_button_disabled(&html, "Refresh sessions", false);
     assert!(!html.contains("analysis-start"));
@@ -170,9 +167,8 @@ fn recording_inbox_does_not_require_a_published_exercise() {
 fn catalogue_refresh_keeps_the_page_available_without_duplicate_requests() {
     let mut harness = RenderHarness::new();
     harness.operator_mut().begin_session_refresh().unwrap();
-    harness.analysis.tab = AnalysisTab::Recordings;
 
-    let html = harness.render_at(ready_preview(), "/analyze");
+    let html = harness.render_at(ready_preview(), "/recordings");
 
     assert_button_disabled(&html, "Refresh sessions", true);
     assert!(html.contains("Refreshing sessions..."));
@@ -187,12 +183,19 @@ fn inbox_orders_clickable_recordings_newest_first() {
     write_completed_session(&root, "older", older_id, START_UTC_MS);
     write_completed_session(&root, "newer", newer_id, START_UTC_MS + 10_000);
     harness.operator_mut().refresh_sessions().unwrap();
-    harness.analysis.tab = AnalysisTab::Recordings;
-    let html = harness.render_at(ready_preview(), "/analyze");
+    let html = harness.render_at(ready_preview(), "/recordings");
     assert!(
         html.find(&format!("Session {newer_id}")).unwrap()
             < html.find(&format!("Session {older_id}")).unwrap()
     );
+    for id in [newer_id, older_id] {
+        assert!(html.contains(&format!(r#"href="/recordings/{id}""#)));
+    }
+}
+
+fn render_recording(harness: RenderHarness) -> String {
+    let id = harness.operator().sessions[0].stored.session.id;
+    harness.render_at(ready_preview(), &format!("/recordings/{id}"))
 }
 
 fn prepared_with_exercise() -> RenderHarness {
@@ -223,7 +226,7 @@ fn prepared_with_exercise() -> RenderHarness {
 fn fast_preview_can_launch_from_a_published_exercise_without_a_model_picker() {
     let mut harness = prepared_with_exercise();
     harness.workflow.preset = backend::runtime::ModelPreset::FastPreview;
-    let html = harness.render_at(ready_preview(), "/analyze");
+    let html = render_recording(harness);
     assert_button_disabled(&html, "Start analysis", false);
     assert!(html.contains("Fast preview"));
     assert!(!html.contains("analysis-model"));
@@ -239,7 +242,7 @@ fn history_failure_is_reported_without_becoming_a_candidate_judgment() {
         .get_mut(&session_id)
         .unwrap()
         .error = Some("Analysis data could not be read.".into());
-    let html = harness.render_at(ready_preview(), "/analyze");
+    let html = render_recording(harness);
     assert!(html.contains("Analysis data could not be read."));
 
     assert!(!html.contains("Model: Not met"));
@@ -272,7 +275,7 @@ fn unreadable_history_never_offers_cached_results_as_available() {
             .analysis
             .apply_history(session_id, history, &[(run_id, generation)].into());
 
-        let html = harness.render_at(ready_preview(), "/analyze");
+        let html = render_recording(harness);
 
         assert!(html.contains(error));
 
@@ -295,7 +298,7 @@ fn a_surviving_copy_cannot_display_the_old_folder_history_while_reloading() {
         .unwrap()
         .directory = "/removed-original".into();
 
-    let html = harness.render_at(ready_preview(), "/analyze");
+    let html = render_recording(harness);
 
     assert!(html.contains("Loading saved runs..."));
     assert!(!html.contains("Old folder result must remain hidden"));
@@ -306,7 +309,7 @@ fn a_surviving_copy_cannot_display_the_old_folder_history_while_reloading() {
 fn history_refresh_keeps_results_visible_but_waits_before_model_actions() {
     for stage in [RunStage::Ready, RunStage::Paused] {
         let mut harness = prepared_with_exercise();
-        let session_id = harness.operator().selected_session_id.unwrap();
+        let session_id = harness.operator().sessions[0].stored.session.id;
         let run_id = Uuid::new_v4();
         harness
             .analysis
@@ -315,7 +318,7 @@ fn history_refresh_keeps_results_visible_but_waits_before_model_actions() {
         session.selected_run_id = Some(run_id);
         session.loading = true;
 
-        let html = harness.render_at(ready_preview(), "/analyze");
+        let html = render_recording(harness);
 
         assert!(html.contains("Loading saved runs..."));
         assert!(html.contains("Saved run review"));
@@ -339,7 +342,7 @@ fn paused_processing_retains_findings_and_offers_resume() {
         message: "Temporary provider failure".into(),
     };
     run.checkpoint.jobs.push(failed);
-    let html = prepared(session_id, Some(run)).render_at(ready_preview(), "/analyze");
+    let html = render_recording(prepared(session_id, Some(run)));
     assert!(html.contains("Model request failed"));
     assert!(html.contains("Temporary provider failure"));
     assert!(html.contains("1 of 2 requests complete"));
@@ -352,7 +355,7 @@ fn a_run_using_a_retired_prompt_shows_its_progress_and_requires_a_new_analysis()
     let session = Uuid::new_v4();
     let mut run = test_snapshot(session, Uuid::new_v4(), RunStage::Paused);
     run.inputs.prompt_version = "leo-whole-checklist-v1".into();
-    let html = prepared(session, Some(run)).render_at(ready_preview(), "/analyze");
+    let html = render_recording(prepared(session, Some(run)));
     assert!(html.contains("Processing paused"));
     assert!(html.contains("earlier analysis prompt"));
     assert!(!html.contains("analysis-resume"));
@@ -370,7 +373,7 @@ fn ready_run_keeps_uncertainty_and_recording_gaps_visible() {
             start_offset_ms: 10230,
             end_offset_ms: 10575,
         });
-    let html = prepared(session_id, Some(run)).render_at(ready_preview(), "/analyze");
+    let html = render_recording(prepared(session_id, Some(run)));
     assert!(html.contains("Ready for review"));
     assert!(html.contains("Cannot verify"));
     assert!(html.contains("The closing action is obscured."));
@@ -388,11 +391,7 @@ fn recording_blocks_resuming_a_paused_analysis() {
         Some(test_snapshot(session, Uuid::new_v4(), RunStage::Paused)),
     );
     harness.activate();
-    assert_button_disabled(
-        &harness.render_at(ready_preview(), "/analyze"),
-        "Resume analysis",
-        true,
-    );
+    assert_button_disabled(&render_recording(harness), "Resume analysis", true);
 }
 
 #[test]
@@ -409,7 +408,7 @@ fn older_human_correction_reopens_with_its_original_source_and_evidence() {
         created_utc_ms: START_UTC_MS as u64,
         supersedes: None,
     });
-    let html = prepared(session_id, Some(run)).render_at(ready_preview(), "/analyze");
+    let html = render_recording(prepared(session_id, Some(run)));
     assert!(html.contains("The operator confirmed the step in this footage."));
     assert!(html.contains("Pinned at 0:01.000"));
     assert!(html.contains("Instructor decision history"));

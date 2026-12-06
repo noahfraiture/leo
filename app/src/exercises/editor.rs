@@ -2,7 +2,6 @@ use super::{
     checklist::CheckpointEditor, demonstration::DemonstrationPanel, references::ReferenceLibrary,
     state::ExerciseContext, tasks,
 };
-use crate::analysis::{AnalysisContext, AnalysisTab};
 use dioxus::prelude::*;
 use uuid::Uuid;
 
@@ -158,7 +157,6 @@ fn ExerciseTitle(exercise_id: Uuid) -> Element {
 fn ConfigurationBody(exercise_id: Uuid) -> Element {
     let context = use_context::<ExerciseContext>();
     let state = context.state;
-    let mut analysis = use_context::<AnalysisContext>().state;
     let page = state.read();
     let editor = &page.configurations[&exercise_id];
     let dirty = editor.saved != editor.draft;
@@ -232,10 +230,10 @@ fn ConfigurationBody(exercise_id: Uuid) -> Element {
                 onclick: move |_| tasks::save(context.clone(), exercise_id, true),
                 "Save exercise"
             }
-            button {
+            Link {
                 id: "exercise-open-recordings",
                 class: "btn btn-outline btn-sm",
-                onclick: move |_| analysis.write().tab = AnalysisTab::Recordings,
+                to: crate::Route::Recordings {},
                 "Open recordings"
             }
         }

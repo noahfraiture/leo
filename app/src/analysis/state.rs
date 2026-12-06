@@ -4,18 +4,10 @@ use backend::analysis::{CheckpointDecision, RunHistory, RunSnapshot};
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-/// Navigation state is kept above the router, together with active work and unsaved corrections.
+/// Active work and unsaved instructor corrections survive navigation between recordings.
 #[derive(Clone, Copy)]
 pub struct AnalysisContext {
     pub state: Signal<AnalysisPageState>,
-}
-
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub enum AnalysisTab {
-    #[default]
-    Configure,
-    Recordings,
-    Evaluate,
 }
 
 /// Unsaved input is tied to the version the instructor actually inspected.
@@ -190,7 +182,6 @@ pub struct ActiveRun {
 /// Analysis owns only evaluation work; recording/session discovery remain in OperatorState.
 #[derive(Default)]
 pub struct AnalysisPageState {
-    pub tab: AnalysisTab,
     pub sessions: BTreeMap<Uuid, SessionAnalyses>,
     pub active: Option<ActiveRun>,
     pub exercise_id: Option<Uuid>,

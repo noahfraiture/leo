@@ -1,6 +1,6 @@
 use super::labels::count_label;
 use crate::{
-    analysis::{self, AnalysisContext, AnalysisTab},
+    analysis::{self, AnalysisContext},
     exercises::ExerciseContext,
     inference::{DesktopModels, InferenceGate},
     operator::{OperatorState, SessionRunState},
@@ -98,9 +98,9 @@ pub fn RunSetup(session_id: Uuid) -> Element {
                 p { class: "mt-3 text-sm",
                     "Publish an exercise in the editor to use it for analysis."
                 }
-                button {
+                Link {
                     class: "btn btn-ghost btn-sm",
-                    onclick: move |_| state.write().tab = AnalysisTab::Configure,
+                    to: crate::Route::Exercises {},
                     "Open exercise editor"
                 }
             }

@@ -97,7 +97,7 @@ pub struct FaultSessionRequest {
     pub message: String,
 }
 
-/// Route-independent recording state and completed-session selection.
+/// Route-independent capture controls and the catalogue of recordings.
 pub struct OperatorState {
     pub cameras: Vec<CameraState>,
     pub selected_camera_id: Option<u32>,
@@ -105,7 +105,6 @@ pub struct OperatorState {
     pub sessions: Vec<SessionListItem>,
     /// Retained recordings that cannot yet enter analysis.
     pub incomplete_sessions: Vec<PathBuf>,
-    pub selected_session_id: Option<Uuid>,
     /// Current catalogue read; newer discovery invalidates its result before it can replace rows.
     pub session_refresh_id: Option<Uuid>,
     /// Most recent finished manual refresh, exposed as a DOM acknowledgement for desktop checks.
@@ -145,7 +144,6 @@ impl OperatorState {
             session: SessionRunState::Idle,
             sessions: Vec::new(),
             incomplete_sessions: Vec::new(),
-            selected_session_id: None,
             session_refresh_id: None,
             completed_session_refresh_id: None,
             running_analysis_id: None,
@@ -536,20 +534,12 @@ impl OperatorState {
     }
 
     fn apply_catalogue(&mut self, catalogue: SessionCatalog) {
-        let selected = self.selected_session_id;
         self.incomplete_sessions = catalogue.incomplete;
         self.sessions = catalogue
             .sessions
             .into_iter()
             .map(|stored| SessionListItem { stored })
             .collect();
-        self.selected_session_id = selected
-            .filter(|selected| {
-                self.sessions
-                    .iter()
-                    .any(|row| row.stored.session.id == *selected)
-            })
-            .or_else(|| self.sessions.first().map(|row| row.stored.session.id));
     }
 
     fn camera_index(&self, camera_id: u32) -> Result<usize, Error> {

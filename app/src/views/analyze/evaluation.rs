@@ -7,30 +7,26 @@ use super::{
     setup::RunSetup,
 };
 use crate::{
-    analysis::{self, AnalysisContext, AnalysisTab},
+    Route,
+    analysis::{self, AnalysisContext},
     operator::OperatorState,
 };
 use dioxus::prelude::*;
 use std::path::PathBuf;
 use uuid::Uuid;
 
-/// Recording selection, immutable run history, and the selected run's review workspace.
+/// Open the recording named by the route, including its analysis history and review workspace.
 #[component]
-pub fn Evaluation() -> Element {
+pub fn Recording(session_id: Uuid) -> Element {
     let operator = use_context::<Signal<OperatorState>>();
     let selected = {
         let operator = operator.read();
         operator
-            .selected_session_id
-            .and_then(|id| {
-                operator
-                    .sessions
-                    .iter()
-                    .find(|row| row.stored.session.id == id)
-            })
+            .sessions
+            .iter()
+            .find(|row| row.stored.session.id == session_id)
             .map(|row| {
                 (
-                    row.stored.session.id,
                     row.stored.directory.clone(),
                     row.stored.session.start_utc_ms,
                     row.stored.session.end_offset.as_millis() as u64,
@@ -39,7 +35,7 @@ pub fn Evaluation() -> Element {
             })
     };
     rsx! {
-        if let Some((session_id, directory, start_ms, duration_ms, cameras)) = selected {
+        if let Some((directory, start_ms, duration_ms, cameras)) = selected {
             SelectedRecording {
                 key: "{session_id}",
                 session_id,
@@ -49,7 +45,9 @@ pub fn Evaluation() -> Element {
                 cameras,
             }
         } else {
-            super::recordings::Recordings {}
+            h1 { "Recording unavailable" }
+            p { "This recording is no longer in the recordings list." }
+            Link { to: Route::Recordings {}, class: "link w-fit", "Back to recordings" }
         }
     }
 }
@@ -92,14 +90,11 @@ fn SelectedRecording(
         .unwrap_or((None, None, false, None, true));
     rsx! {
         header { class: "flex flex-col items-start gap-2",
-            button {
+            Link {
                 id: "analysis-back",
                 class: "btn btn-ghost btn-sm",
-                onclick: {
-                    let mut state = context.state;
-                    move |_| state.write().tab = AnalysisTab::Recordings
-                },
-                "‹ Recordings"
+                to: Route::Recordings {},
+                "Back to recordings"
             }
             h1 { {exercise_name.as_deref().unwrap_or("Recording")} }
             p { class: "text-sm opacity-70", "{recorded_at(start_ms)} · {camera_count} · {timeline(duration_ms)}" }

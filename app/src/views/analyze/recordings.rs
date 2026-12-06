@@ -1,5 +1,5 @@
 use super::labels::{count_label, recorded_at, timeline};
-use crate::analysis::{AnalysisContext, AnalysisPageState, AnalysisTab};
+use crate::analysis::{AnalysisContext, AnalysisPageState};
 use crate::operator::{OperatorState, SessionRunState};
 use backend::analysis::{InboxRun, RunStage, RunStore};
 use dioxus::prelude::*;
@@ -10,7 +10,7 @@ use std::collections::HashMap;
 pub fn Recordings() -> Element {
     let mut operator = use_context::<Signal<OperatorState>>();
     let AnalysisContext {
-        state: mut analysis_state,
+        state: analysis_state,
     } = use_context::<AnalysisContext>();
     // Only catalogue changes and explicit refreshes need another disk scan.
     let catalogue = use_memo(move || {
@@ -135,16 +135,11 @@ pub fn Recordings() -> Element {
                 ul { class: "panel divide-y divide-base-300 overflow-hidden p-0",
                     for (session_id, title, details, status) in rows {
                         li { key: "{session_id}",
-                            button {
+                            Link {
+                                to: crate::Route::Recording { session_id },
                                 class: "flex w-full items-center justify-between gap-3 p-4 text-left hover:bg-base-200 focus-visible:-outline-offset-3",
-                                r#type: "button",
                                 aria_label: "Session {session_id}, {title}, {details}, status: {status}",
-                                onclick: move |_| {
-                                    let mut state = operator.write();
-                                    state.selected_session_id = Some(session_id);
-                                    state.set_transient_message(None);
-                                    analysis_state.write().tab = AnalysisTab::Evaluate;
-                                },
+                                onclick: move |_| operator.write().set_transient_message(None),
                                 span { class: "flex min-w-0 flex-1 flex-col gap-1",
                                     span { class: "font-semibold", "{title}" }
                                     span { class: "text-sm opacity-70", "{details}" }

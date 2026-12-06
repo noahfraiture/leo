@@ -1,5 +1,3 @@
-#[allow(clippy::module_inception)]
-mod analyze;
 mod assessment;
 mod checkpoints;
 mod citations;
@@ -23,4 +21,5 @@ mod review_history;
 mod run_settings;
 mod setup;
 
-pub use analyze::Analyze;
+pub use evaluation::Recording;
+pub use recordings::Recordings;

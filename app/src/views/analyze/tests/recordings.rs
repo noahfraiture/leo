@@ -108,8 +108,7 @@ fn repair_list_distinguishes_current_capture_from_retained_or_failed_recordings(
             _ => {}
         }
 
-        harness.analysis.tab = crate::analysis::AnalysisTab::Recordings;
-        let html = harness.render_at(ready_preview(), "/analyze");
+        let html = harness.render_at(ready_preview(), "/recordings");
         assert!(html.contains("older-retained-recording"), "{phase}");
         assert_eq!(
             html.contains(&directory.display().to_string()),
