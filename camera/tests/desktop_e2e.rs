@@ -201,18 +201,16 @@ fn desktop_analysis_resumes_after_transient_provider_failure() {
         .iter()
         .filter(|doc| doc["jobKind"] == "consolidate")
         .collect();
-    assert_eq!(
-        consolidations.len(),
-        2,
-        "one failed consolidation and its retry"
+    // The operator may pause just before or just after the retry reaches the provider.
+    assert!((2..=3).contains(&consolidations.len()));
+    assert!(
+        consolidations
+            .iter()
+            .all(|request| *request == consolidations[0])
     );
     assert_eq!(
-        consolidations[0], consolidations[1],
-        "retry must use the original input"
-    );
-    assert_eq!(
-        documents.len(),
-        run.checkpoint.jobs.len() + 1,
+        documents.len() - consolidations.len(),
+        run.checkpoint.jobs.len() - 1,
         "resume repeated a completed request"
     );
     assert_eq!(

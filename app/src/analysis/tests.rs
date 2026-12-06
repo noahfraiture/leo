@@ -514,6 +514,7 @@ fn a_history_refresh_cannot_hide_the_active_run_between_progress_callbacks() {
         token: Uuid::new_v4(),
         session_id,
         run_id: Some(run_id),
+        pause: Default::default(),
     });
 
     page.apply_history(

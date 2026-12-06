@@ -130,6 +130,7 @@ pub fn RunSetup(session_id: Uuid) -> Element {
                 },
                 "Start analysis"
             }
+            super::progress::PauseAnalysis { session_id, run_id: None }
         }
     }
 }

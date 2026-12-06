@@ -171,12 +171,14 @@ pub struct SessionAnalyses {
     pub error: Option<String>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct ActiveRun {
     /// Distinguishes preparations for the same recording before a saved run ID exists.
     pub token: Uuid,
     pub session_id: Uuid,
     pub run_id: Option<Uuid>,
+    /// Shared with this execution only. A resumed run always gets a new handle.
+    pub pause: tokio_util::sync::CancellationToken,
 }
 
 /// Analysis owns only evaluation work; recording/session discovery remain in OperatorState.
@@ -202,6 +204,7 @@ impl AnalysisPageState {
     /// Keep a recording bound to its current folder while model or review writes still own it.
     pub fn session_work_in_progress(&self, session_id: Uuid) -> bool {
         self.active
+            .as_ref()
             .is_some_and(|active| active.session_id == session_id)
             || self
                 .sessions
@@ -297,6 +300,7 @@ impl AnalysisPageState {
         }
         let active_run = self
             .active
+            .as_ref()
             .filter(|active| active.session_id == session_id)
             .and_then(|active| active.run_id);
         let session = self.sessions.entry(session_id).or_default();

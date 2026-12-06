@@ -18,6 +18,7 @@ pub fn RunProgress(session_id: Uuid, run_id: Uuid) -> Element {
     let page = context.state.read();
     let current = page
         .active
+        .as_ref()
         .is_some_and(|active| active.session_id == session_id && active.run_id == Some(run_id));
     let detail = gate
         .active
@@ -61,6 +62,8 @@ pub fn RunProgress(session_id: Uuid, run_id: Uuid) -> Element {
                 }
                 if let Err(error) = entry.snapshot.inputs.check_execution_version() {
                     p { class: "text-sm", "{error}" }
+                } else if current {
+                    PauseAnalysis { session_id, run_id: Some(run_id) }
                 } else if !busy {
                     button {
                         id: "analysis-resume",
@@ -117,6 +120,41 @@ pub fn RunProgress(session_id: Uuid, run_id: Uuid) -> Element {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// Bind the button to a single execution, including the preparation before it has a saved run ID.
+#[component]
+pub fn PauseAnalysis(session_id: Uuid, run_id: Option<Uuid>) -> Element {
+    let AnalysisContext { mut state } = use_context();
+    let page = state.read();
+    let Some(active) = page
+        .active
+        .as_ref()
+        .filter(|a| a.session_id == session_id && a.run_id == run_id)
+    else {
+        return rsx! {};
+    };
+    let token = active.token;
+    let pausing = active.pause.is_cancelled();
+    rsx! {
+        button {
+            id: "analysis-pause",
+            class: "btn btn-outline self-start",
+            disabled: pausing,
+            onclick: move |_| {
+                if let Some(active) = state.write().active.as_ref().filter(|a| a.token == token) {
+                    active.pause.cancel();
+                }
+            },
+            if pausing && run_id.is_none() {
+                "Saving the new run before pausing…"
+            } else if pausing {
+                "Pausing…"
+            } else {
+                "Pause analysis"
             }
         }
     }

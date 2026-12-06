@@ -279,6 +279,17 @@ const recoverAnalysis = async () => {
     const completed = progress.value;
     const runId = document.getElementById("analysis-run-history").value;
     progressPanel.querySelector("#analysis-resume").click();
+    (await waitFor(() => enabled("analysis-pause"), "Pause analysis during the retry")).click();
+    await waitFor(() => enabled("analysis-resume") && progressPanel.innerText.includes("Processing paused"),
+        "analysis paused by the instructor");
+    await openRecordings();
+    (await waitFor(recordingRow, "return to the paused recording")).click();
+    const resume = await waitFor(() => enabled("analysis-resume"), "resume on the reopened recording");
+    if (document.getElementById("analysis-run-history").value !== runId
+        || document.querySelector('section[aria-label="Analysis run progress"] progress')?.value !== completed) {
+        throw new Error("Pausing and reopening the recording lost the run or its completed requests");
+    }
+    resume.click();
     await waitForCompletedAnalysis();
     if (document.getElementById("analysis-run-history").value !== runId) {
         throw new Error("Resuming opened a different analysis run");

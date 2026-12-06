@@ -443,7 +443,7 @@ impl MockOpenAi {
         let requests = Arc::new(Mutex::new(Vec::new()));
         let state = MockOpenAiState {
             requests: Arc::clone(&requests),
-            fail_consolidation: Arc::new(AtomicBool::new(pause_at_consolidation)),
+            fail_consolidation: pause_at_consolidation.then(|| Arc::new(AtomicBool::new(true))),
         };
         let (shutdown, stopped) = oneshot::channel();
         let thread = thread::spawn(move || {
@@ -485,7 +485,7 @@ impl Drop for MockOpenAi {
 #[derive(Clone)]
 struct MockOpenAiState {
     requests: Arc<Mutex<Vec<Value>>>,
-    fail_consolidation: Arc<AtomicBool>,
+    fail_consolidation: Option<Arc<AtomicBool>>,
 }
 
 async fn mock_response(
@@ -498,18 +498,22 @@ async fn mock_response(
         .expect("mock requests mutex")
         .push(request.clone());
     if super::workflow_mock::input_document(&request)["jobKind"] == "consolidate"
-        && state.fail_consolidation.swap(false, Ordering::Relaxed)
+        && let Some(first_attempt) = &state.fail_consolidation
     {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({
-                "error": {
-                    "message": "transient mock provider failure",
-                    "type": "server_error"
-                }
-            })),
-        )
-            .into_response();
+        if first_attempt.swap(false, Ordering::Relaxed) {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({
+                    "error": {
+                        "message": "transient mock provider failure",
+                        "type": "server_error"
+                    }
+                })),
+            )
+                .into_response();
+        }
+        // Keep the mock request active while the instructor uses the native Pause control.
+        tokio::time::sleep(Duration::from_secs(3)).await;
     }
     let response = super::workflow_mock::answer(&request);
     Json(json!({

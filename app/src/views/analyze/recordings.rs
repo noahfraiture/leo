@@ -238,6 +238,7 @@ fn recording_summary(
     };
     if page
         .active
+        .as_ref()
         .is_some_and(|active| active.session_id == session_id)
     {
         summary.status = "Running";

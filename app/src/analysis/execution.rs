@@ -1,5 +1,6 @@
-use backend::analysis::{CreateRun, RunError, RunSnapshot, create_run, execute_run_with_model};
+use backend::analysis::{CreateRun, RunError, RunSnapshot, create_run, execute_pausable_run};
 use dioxus::prelude::*;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::{
@@ -82,7 +83,7 @@ pub fn start(
                     session.selected_run_id = Some(run_id);
                 }
             }
-            execute(context, directory, run_id, &models, &lease).await
+            execute(context, directory, run_id, &models, &lease, &activity.pause).await
         }
         .await;
         if let Err(error) = result {
@@ -126,7 +127,7 @@ pub fn resume(
     }
     let activity = RunActivity::begin(context, operator, session_id, Some(run_id));
     dioxus::dioxus_core::spawn_forever(async move {
-        let result = execute(context, directory, run_id, &models, &lease).await;
+        let result = execute(context, directory, run_id, &models, &lease, &activity.pause).await;
         if let Err(error) = result {
             show_error(context, session_id, error);
         }
@@ -140,8 +141,9 @@ async fn execute(
     run_id: Uuid,
     models: &DesktopModels,
     lease: &InferenceLease,
+    pause: &CancellationToken,
 ) -> Result<(), String> {
-    execute_run_with_model(
+    execute_pausable_run(
         directory,
         run_id,
         async |model| {
@@ -150,6 +152,7 @@ async fn execute(
                 .await
                 .map_err(RunError::Invalid)
         },
+        pause,
         move |snapshot: RunSnapshot| {
             if snapshot.inputs.id == run_id {
                 context.state.write().apply_snapshot(snapshot);
@@ -235,7 +238,8 @@ fn show_error(mut context: AnalysisContext, session_id: Uuid, error: String) {
 struct RunActivity {
     context: AnalysisContext,
     operator: Signal<OperatorState>,
-    identity: ActiveRun,
+    token: Uuid,
+    pause: CancellationToken,
 }
 impl RunActivity {
     fn begin(
@@ -244,29 +248,40 @@ impl RunActivity {
         session_id: Uuid,
         run_id: Option<Uuid>,
     ) -> Self {
-        let identity = ActiveRun {
-            token: Uuid::new_v4(),
+        let token = Uuid::new_v4();
+        let pause = CancellationToken::new();
+        context.state.write().active = Some(ActiveRun {
+            token,
             session_id,
             run_id,
-        };
-        context.state.write().active = Some(identity);
-        operator.write().running_analysis_id = Some(identity.token);
+            pause: pause.clone(),
+        });
+        operator.write().running_analysis_id = Some(token);
         Self {
             context,
             operator,
-            identity,
+            token,
+            pause,
         }
     }
     fn set_run(&mut self, run_id: Uuid) {
-        self.identity.run_id = Some(run_id);
-        self.context.state.write().active = Some(self.identity);
+        if let Some(active) = self
+            .context
+            .state
+            .write()
+            .active
+            .as_mut()
+            .filter(|a| a.token == self.token)
+        {
+            active.run_id = Some(run_id);
+        }
     }
 }
 impl Drop for RunActivity {
     fn drop(&mut self) {
         let context = self.context;
         let operator = self.operator;
-        let token = self.identity.token;
+        let token = self.token;
         if !release_activity(context, operator, token) {
             // Root tasks outlive route callbacks. Retry after any current UI borrow is released.
             dioxus::dioxus_core::spawn_forever(async move {
@@ -284,7 +299,11 @@ fn release_activity(
     token: Uuid,
 ) -> bool {
     let page_released = if let Ok(mut page) = context.state.try_write() {
-        if page.active.is_some_and(|active| active.token == token) {
+        if page
+            .active
+            .as_ref()
+            .is_some_and(|active| active.token == token)
+        {
             page.active = None;
         }
         true

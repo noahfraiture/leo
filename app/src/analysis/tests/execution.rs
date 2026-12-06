@@ -85,13 +85,10 @@ fn deferred_cleanup_does_not_release_a_new_preparation_for_the_same_recording() 
         });
         dom.render_immediate(&mut NoOpMutations);
         assert_eq!(
-            context.state.read().active.unwrap().token,
-            next.identity.token
+            context.state.read().active.as_ref().unwrap().token,
+            next.token
         );
-        assert_eq!(
-            operator.read().running_analysis_id,
-            Some(next.identity.token)
-        );
+        assert_eq!(operator.read().running_analysis_id, Some(next.token));
         dom.in_runtime(|| drop(next));
     });
 }
