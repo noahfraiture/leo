@@ -86,6 +86,6 @@ On macOS the archive defaults to `~/Library/Application Support/Leo/evaluations`
 | `weight-space-2026-11-02/benchmark/catalog.json` | Canonical definitions for 14 historical suite entries, including repeated prompt variants and indexed workloads. Read `FINAL-STATUS.txt` for the later exposure status. |
 | `video-transfer-2026-11-04/report/FINAL-REPORT-V1.txt` | Source grouping, temporal questions and interpretation of the public video transfer experiment. |
 
-The experimental runners for evidence investigation, simple flow and bounded comparisons also survive in linked Git worktrees. `git worktree list` shows their locations. Some of those files are untracked there. The reusable runner reads the evaluation archive directly.
+On the archive Mac, `~/Library/Application Support/Leo/benchmark-runs/worktree-archive-2026-12-14/README.md` lists the retired experiments, including evidence investigation, simple flow, bounded comparisons and checkpoint review. Each snapshot keeps the original runner, reports and inputs that were in its worktree. The reusable runner reads the evaluation archive directly.
 
 Run the offline checks with `python3 -m unittest discover -s benchmarks/tests`.
