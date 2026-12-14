@@ -131,6 +131,10 @@ fn desktop_operator_flow_records_two_cameras_and_analyzes() {
     assert!(fresh.operator_review.assessments.is_empty());
 
     if let Some(mock) = mock {
+        assert_eq!(
+            report["playedCitedClip"], true,
+            "play the second checkpoint's cited clip and continue into the recording"
+        );
         for run in &runs {
             assert_eq!(run.checkpoint.assessments.len(), criteria.len());
             let rechecks: Vec<_> = run

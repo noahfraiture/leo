@@ -1,8 +1,8 @@
 use super::{
-    citations::{CitationLinks, citation_labels},
+    citations::{CitedClips, cited_clips},
     footage::SynchronizedFootage,
     judgment::JudgmentEditor,
-    labels::{RecordedCameras, judgment_class, judgment_label},
+    labels::{judgment_class, judgment_label},
     references::InstructorReferences,
 };
 use crate::analysis::AnalysisContext;
@@ -13,7 +13,6 @@ use uuid::Uuid;
 /// Footage, model evidence and the instructor's decision for the selected checkpoint.
 #[component]
 pub fn EvidenceViewer(session_id: Uuid, run_id: Uuid, criterion_id: Uuid) -> Element {
-    let cameras = use_context::<RecordedCameras>();
     let AnalysisContext { mut state } = use_context();
     let page = state.read();
     let Some(entry) = page
@@ -48,25 +47,19 @@ pub fn EvidenceViewer(session_id: Uuid, run_id: Uuid, criterion_id: Uuid) -> Ele
     let Some(draft) = entry.checkpoint_draft(criterion_id) else {
         return rsx! {};
     };
-    let start_ms = draft
-        .decision
-        .timestamp_ms
-        .or_else(|| {
-            finding
-                .evidence_ids
-                .iter()
-                .filter_map(|id| snapshot.checkpoint.evidence.frame(id))
-                .map(|frame| frame.session_offset_ms)
-                .min()
-        })
-        .unwrap_or(0);
+    let evidence = &snapshot.checkpoint.evidence;
+    let clips = cited_clips(evidence, &finding.evidence_ids);
+    let (start_ms, clip_end_ms) = match (draft.decision.timestamp_ms, clips.first()) {
+        (Some(pin), _) => (pin, None),
+        (None, Some(clip)) => (clip.start, Some(clip.end)),
+        (None, None) => (0, None),
+    };
     // Older analyses could request a second reading of a decisive finding.
     let disagreement = finding.recheck.as_ref().filter(|later| {
         finding.initial.judgment != Judgment::CannotVerify
             && later.judgment != finding.initial.judgment
     });
     let basis = draft.basis;
-    let citations = citation_labels(snapshot, &finding.evidence_ids, &cameras);
     // Older runs store the analysis error prefix even when skipping a closer look was expected.
     let skipped = finding
         .recheck_note
@@ -85,10 +78,12 @@ pub fn EvidenceViewer(session_id: Uuid, run_id: Uuid, criterion_id: Uuid) -> Ele
                     p { class: "text-sm", "{checkpoint.text}" }
                 }
             }
+            CitedClips { session_id, run_id, clips }
             SynchronizedFootage {
                 session_id,
                 run_id,
                 start_ms,
+                clip_end_ms,
                 on_pin: move |ms| {
                     state
                         .write()
@@ -115,9 +110,6 @@ pub fn EvidenceViewer(session_id: Uuid, run_id: Uuid, criterion_id: Uuid) -> Ele
                 if let Some(issue) = finding.policy_issue() {
                     p { class: "mt-1 text-warning", "Exercise needs clarification: {issue}" }
                 }
-                if !citations.is_empty() {
-                    CitationLinks { session_id, run_id, citations }
-                }
                 if let Some(later) = disagreement {
                     details { class: "mt-2",
                         summary { class: "cursor-pointer font-medium", "Conflicting observations" }
@@ -125,7 +117,7 @@ pub fn EvidenceViewer(session_id: Uuid, run_id: Uuid, criterion_id: Uuid) -> Ele
                             div { class: "mt-2 border-l-2 border-base-300 pl-2",
                                 p { class: "font-medium", "{judgment_label(observation.judgment)}" }
                                 p { "{observation.reason}" }
-                                CitationLinks { session_id, run_id, citations: citation_labels(snapshot, &observation.evidence_ids, &cameras) }
+                                CitedClips { session_id, run_id, clips: cited_clips(evidence, &observation.evidence_ids) }
                             }
                         }
                     }

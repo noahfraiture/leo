@@ -1,5 +1,5 @@
 use super::labels::{judgment_label, timestamp};
-use crate::analysis::{self, AnalysisContext};
+use crate::analysis::{self, AnalysisContext, PlaybackCommand};
 use backend::analysis::Judgment;
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -82,7 +82,7 @@ pub fn JudgmentEditor(session_id: Uuid, run_id: Uuid, criterion_id: Uuid) -> Ele
                     button {
                         id: "review-moment",
                         class: "btn btn-outline btn-sm",
-                        onclick: move |_| analysis::seek_playback(context, session_id, run_id, ms),
+                        onclick: move |_| PlaybackCommand::Seek(ms).send(context, session_id, run_id),
                         "Pinned at {timestamp(ms)}"
                     }
                     button {

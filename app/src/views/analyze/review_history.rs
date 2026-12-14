@@ -1,8 +1,8 @@
 //! Read-only earlier instructor decisions from the selected run.
 use super::{
     assessment::outcome_label,
-    citations::{CitationLinks, citation_labels},
-    labels::{RecordedCameras, judgment_label, recorded_at, timestamp},
+    citations::{CitedClips, cited_clips},
+    labels::{judgment_label, recorded_at, timestamp},
 };
 use backend::analysis::RunSnapshot;
 use dioxus::prelude::*;
@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use uuid::Uuid;
 
 /// Current decisions live in the review form. Show older entries only when there is history to inspect.
-pub fn previous_decisions(snapshot: &RunSnapshot, cameras: &RecordedCameras) -> Element {
+pub fn previous_decisions(snapshot: &RunSnapshot) -> Element {
     let mut seen = HashSet::new();
     let previous: Vec<_> = snapshot
         .operator_review
@@ -84,12 +84,10 @@ pub fn previous_decisions(snapshot: &RunSnapshot, cameras: &RecordedCameras) -> 
                         if correction.uses_outside_information {
                             p { "The instructor used information outside the recording." }
                         }
-                        if !correction.evidence_ids.is_empty() {
-                            CitationLinks {
-                                session_id,
-                                run_id,
-                                citations: citation_labels(snapshot, &correction.evidence_ids, cameras),
-                            }
+                        CitedClips {
+                            session_id,
+                            run_id,
+                            clips: cited_clips(&snapshot.checkpoint.evidence, &correction.evidence_ids),
                         }
                     }
                 }

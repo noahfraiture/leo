@@ -4,6 +4,8 @@ use backend::analysis::{CheckpointDecision, RunHistory, RunSnapshot};
 use dioxus::prelude::*;
 use uuid::Uuid;
 
+use super::playback::PlaybackCommand;
+
 /// Active work and unsaved instructor corrections survive navigation between recordings.
 #[derive(Clone, Copy)]
 pub struct AnalysisContext {
@@ -27,8 +29,7 @@ pub struct RunEntry {
     /// An in-flight disk read must preserve a newer progress callback or saved review.
     updated_during_load: Option<Uuid>,
     pub selected_criterion: Option<Uuid>,
-    /// Identifies explicit seeks, including a second click on the same timestamp.
-    pub playback_seek: Option<(Uuid, u64)>,
+    pub playback_request: Option<(Uuid, PlaybackCommand)>,
     pub references: super::references::ReferenceMedia,
     pub drafts: BTreeMap<Uuid, CheckpointDraft>,
     pub attention_only: bool,
@@ -98,7 +99,7 @@ impl RunEntry {
             snapshot,
             available: true,
             updated_during_load: None,
-            playback_seek: None,
+            playback_request: None,
             references: Default::default(),
             drafts: BTreeMap::new(),
             attention_only: false,
@@ -339,7 +340,7 @@ impl AnalysisPageState {
             session.archived.clear();
             for entry in session.runs.values_mut() {
                 entry.available = false;
-                entry.playback_seek = None;
+                entry.playback_request = None;
                 entry.references = Default::default();
             }
         }

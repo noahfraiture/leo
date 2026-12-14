@@ -1,79 +1,68 @@
-use std::collections::HashSet;
-
-use super::labels::{RecordedCameras, timestamp};
-use crate::analysis::{self, AnalysisContext};
-use backend::analysis::RunSnapshot;
+use crate::{
+    analysis::{AnalysisContext, PlaybackCommand},
+    media::{timeline, timestamp},
+};
+use backend::analysis::EvidenceManifest;
 use dioxus::prelude::*;
+use std::ops::Range;
 use uuid::Uuid;
 
-/// Opens one registered candidate citation in the current run's playback viewer.
-#[component]
-pub fn EvidenceButton(session_id: Uuid, run_id: Uuid, frame_id: String, label: String) -> Element {
-    let context = use_context::<AnalysisContext>();
-    rsx! {
-        button {
-            class: "btn btn-outline btn-sm",
-            "data-evidence-id": frame_id.clone(),
-            onclick: move |_| {
-                let at = context
-                    .state
-                    .peek()
-                    .sessions
-                    .get(&session_id)
-                    .and_then(|s| s.runs.get(&run_id))
-                    .and_then(|r| r.snapshot.checkpoint.evidence.frame(&frame_id))
-                    .map(|frame| frame.session_offset_ms);
-                if let Some(ms) = at {
-                    analysis::seek_playback(context, session_id, run_id, ms);
-                }
-            },
-            "{label}"
+/// Pad each cited moment by two seconds, then merge touching intervals across camera angles.
+pub fn cited_clips(evidence: &EvidenceManifest, ids: &[String]) -> Vec<Range<u64>> {
+    const PADDING_MS: u64 = 2_000;
+    let mut times: Vec<_> = ids
+        .iter()
+        .filter_map(|id| evidence.frame(id))
+        .map(|frame| frame.session_offset_ms)
+        .collect();
+    times.sort_unstable();
+    let mut clips: Vec<Range<u64>> = Vec::new();
+    for time in times {
+        let start = time.saturating_sub(PADDING_MS);
+        let end = time.saturating_add(PADDING_MS).min(evidence.duration_ms);
+        if start >= end {
+            continue;
+        }
+        if let Some(last) = clips.last_mut()
+            && start <= last.end
+        {
+            last.end = end;
+        } else {
+            clips.push(start..end);
         }
     }
+    clips
 }
 
-/// The same candidate links are used for model findings and preserved human corrections.
+/// Play the cited intervals of a finding or historical correction on the shared recording clock.
 #[component]
-pub fn CitationLinks(session_id: Uuid, run_id: Uuid, citations: Vec<(String, String)>) -> Element {
+pub fn CitedClips(session_id: Uuid, run_id: Uuid, clips: Vec<Range<u64>>) -> Element {
+    let context = use_context::<AnalysisContext>();
+    if clips.is_empty() {
+        return rsx! {};
+    }
     rsx! {
-        div { class: "mt-2 flex max-h-40 flex-wrap gap-2 overflow-y-auto",
-            for (id, label) in citations {
-                EvidenceButton {
-                    key: "{id}",
-                    session_id,
-                    run_id,
-                    frame_id: id,
-                    label,
+        div { class: "flex flex-wrap items-center gap-2", role: "group", aria_label: "Cited clips",
+            span { class: "text-sm font-medium", "Cited clips" }
+            for Range { start, end } in clips {
+                button {
+                    key: "{start}-{end}",
+                    class: "btn btn-outline btn-sm",
+                    r#type: "button",
+                    "data-clip-start-ms": "{start}",
+                    "data-clip-end-ms": "{end}",
+                    onclick: move |_| PlaybackCommand::PlayClip { start, end }.send(context, session_id, run_id),
+                    "Play {clip_time(start)} to {clip_time(end)}"
                 }
             }
         }
     }
 }
 
-/// Resolve unique candidate IDs in recording-time and camera order, excluding unknown IDs.
-pub fn citation_labels(
-    snapshot: &RunSnapshot,
-    ids: &[String],
-    cameras: &RecordedCameras,
-) -> Vec<(String, String)> {
-    let mut seen = HashSet::new();
-    let mut frames: Vec<_> = ids
-        .iter()
-        .filter_map(|id| snapshot.checkpoint.evidence.frame(id))
-        .filter(|frame| seen.insert(&frame.id))
-        .collect();
-    frames.sort_by_key(|frame| (frame.session_offset_ms, frame.camera_id));
-    frames
-        .into_iter()
-        .map(|frame| {
-            (
-                frame.id.clone(),
-                format!(
-                    "{} · {}",
-                    cameras.name(frame.camera_id),
-                    timestamp(frame.session_offset_ms)
-                ),
-            )
-        })
-        .collect()
+fn clip_time(ms: u64) -> String {
+    if ms.is_multiple_of(1_000) {
+        timeline(ms)
+    } else {
+        timestamp(ms)
+    }
 }

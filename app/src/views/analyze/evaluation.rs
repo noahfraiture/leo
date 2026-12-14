@@ -126,7 +126,6 @@ fn SelectedRecording(
 #[component]
 fn SelectedRun(session_id: Uuid, run_id: Uuid) -> Element {
     let context = use_context::<AnalysisContext>();
-    let cameras = use_context::<RecordedCameras>();
     let page = context.state.read();
     let Some(entry) = page
         .sessions
@@ -165,7 +164,7 @@ fn SelectedRun(session_id: Uuid, run_id: Uuid) -> Element {
                 if snapshot.checkpoint.stage == backend::analysis::RunStage::Ready {
                     RunProgress { session_id, run_id }
                 }
-                {super::review_history::previous_decisions(snapshot, &cameras)}
+                {super::review_history::previous_decisions(snapshot)}
                 super::configuration::FrozenExercise { exercise: snapshot.inputs.exercise.clone() }
                 super::run_settings::FrozenRunSettings {
                     model: snapshot.inputs.model.clone(),

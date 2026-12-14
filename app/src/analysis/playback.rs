@@ -8,20 +8,27 @@ use uuid::Uuid;
 use super::AnalysisContext;
 use crate::media::MediaRegistry;
 
-/// One issued seek pauses the transport and aligns all mounted angles to the recording time.
-pub fn seek_playback(mut context: AnalysisContext, session_id: Uuid, run_id: Uuid, at_ms: u64) {
-    if let Some(entry) = context
-        .state
-        .write()
-        .sessions
-        .get_mut(&session_id)
-        .and_then(|s| s.runs.get_mut(&run_id))
-        .filter(|r| r.available)
-    {
-        entry.playback_seek = Some((
-            Uuid::new_v4(),
-            at_ms.min(entry.snapshot.checkpoint.evidence.duration_ms),
-        ));
+/// Navigation on the shared recording clock, in milliseconds. Seeking to a pin leaves it paused.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PlaybackCommand {
+    Seek(u64),
+    PlayClip { start: u64, end: u64 },
+}
+
+impl PlaybackCommand {
+    /// Issue a distinct request so a second click on a clip replays it from the start.
+    pub fn send(self, mut context: AnalysisContext, session_id: Uuid, run_id: Uuid) {
+        if let Some(entry) = context
+            .state
+            .write()
+            .sessions
+            .get_mut(&session_id)
+            .and_then(|s| s.runs.get_mut(&run_id))
+            .filter(|r| r.available)
+        {
+            entry.playback_request = Some((Uuid::new_v4(), self));
+        }
     }
 }
 

@@ -27,6 +27,7 @@ pub fn SynchronizedFootage(
     session_id: Uuid,
     run_id: Uuid,
     start_ms: u64,
+    clip_end_ms: Option<u64>,
     on_pin: EventHandler<u64>,
 ) -> Element {
     let context = use_context::<AnalysisContext>();
@@ -50,6 +51,7 @@ pub fn SynchronizedFootage(
         run_id,
         source.clone(),
         start_ms,
+        clip_end_ms,
         on_pin,
     );
     let mut enlarged = use_signal(|| None::<u32>);
@@ -154,6 +156,7 @@ fn use_transport(
     run_id: Uuid,
     source: Arc<PlaybackSource>,
     start_ms: u64,
+    clip_end_ms: Option<u64>,
     on_pin: EventHandler<u64>,
 ) -> (String, Signal<Option<String>>) {
     let media = use_context::<MediaRegistry>();
@@ -163,7 +166,7 @@ fn use_transport(
     let duration_ms = source.duration_ms;
     let init = serde_json::json!({
         "id": id, "durationMs": duration_ms, "startMs": start_ms.min(duration_ms),
-        "windowMs": PlaybackSource::WINDOW_MS
+        "clipEndMs": clip_end_ms, "windowMs": PlaybackSource::WINDOW_MS
     });
 
     use_effect(move || {
@@ -200,25 +203,25 @@ fn use_transport(
         });
     });
 
-    // Ignore a seek left behind by the previous checkpoint. Repeated clicks have distinct IDs.
-    let pending_seek = move || {
+    // Ignore a command left behind by the previous checkpoint.
+    let pending_request = move || {
         context
             .state
             .read()
             .sessions
             .get(&session_id)
             .and_then(|s| s.runs.get(&run_id))
-            .and_then(|r| r.playback_seek)
+            .and_then(|r| r.playback_request)
     };
-    let last_seek = use_hook(|| Rc::new(Cell::new(pending_seek())));
+    let last_request = use_hook(|| Rc::new(Cell::new(pending_request())));
     use_effect(move || {
-        let next = pending_seek();
-        if next != last_seek.get()
+        let next = pending_request();
+        if next != last_request.get()
             && let Some(player) = *channel.read()
         {
-            last_seek.set(next);
-            if let Some((_, ms)) = next {
-                let _ = player.send(serde_json::json!({"seekMs":ms}));
+            last_request.set(next);
+            if let Some((_, command)) = next {
+                let _ = player.send(command);
             }
         }
     });

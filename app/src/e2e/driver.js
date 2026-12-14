@@ -173,6 +173,7 @@ const reviewCheckpoints = async () => {
     if (selected !== "true" || nextComment || nextPin) {
         throw new Error(`Second checkpoint opened with selected=${selected}, comment=${JSON.stringify(nextComment)}, pin=${nextPin ?? "none"}`);
     }
+    const playedCitedClip = await checkCitedClip(checkpointReview());
     checkpointReview().querySelector('[data-judgment="unknown"]').click();
     (await waitFor(() => enabled("analysis-save-review"), "save a judgment without a comment or timestamp")).click();
     const summary = await waitFor(() => {
@@ -189,7 +190,7 @@ const reviewCheckpoints = async () => {
     (await waitFor(() => enabled("student-save"), "save overall decision")).click();
     await waitFor(() => summary.innerText.includes("Overall decision:") && document.getElementById("student-save")?.disabled,
         "saved overall decision");
-    return { pinnedMs, modelReason };
+    return { pinnedMs, modelReason, playedCitedClip };
 };
 
 const verifyRunHistory = async (reviewedRun) => {
@@ -259,9 +260,9 @@ const completeAnalysis = async () => {
     await beginAnalysis();
     await waitForCompletedAnalysis();
     const reviewedRun = document.getElementById("analysis-run-history").value;
-    const { pinnedMs, modelReason } = await reviewCheckpoints();
+    const review = await reviewCheckpoints();
     const freshRun = await verifyRunHistory(reviewedRun);
-    return "ok\n" + JSON.stringify({ reviewedRun, freshRun, pinnedMs, modelReason });
+    return "ok\n" + JSON.stringify({ reviewedRun, freshRun, ...review });
 };
 
 const recoverAnalysis = async () => {

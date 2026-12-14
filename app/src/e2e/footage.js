@@ -71,3 +71,27 @@ async function checkSynchronizedFootage() {
     if (healthyReloaded) throw new Error("Retry reloaded a healthy camera");
     await checkPictures();
 }
+
+// The local provider cites the start of the second checkpoint. Real findings may have no such clip.
+async function checkCitedClip(review) {
+    const slider = await waitFor(() => review.querySelector("[data-transport=timeline]:enabled"), "checkpoint player");
+    const clip = review.querySelector("[data-clip-end-ms]");
+    if (!clip || Number(clip.dataset.clipEndMs) >= Number(slider.max)) return false;
+    const start = Number(clip.dataset.clipStartMs), end = Number(clip.dataset.clipEndMs);
+    const play = review.querySelector("[data-transport=play]");
+    const videos = Array.from(review.querySelectorAll("[data-footage-camera] video"));
+    if (videos.length !== 2) throw new Error("Expected both recorded cameras in the cited clip");
+    const recordingTime = video => Number(video.dataset.startMs) + video.currentTime * 1000;
+    clip.click();
+    await waitFor(() => play.value === "Pause" && videos.every(v => !v.paused), "cited clip playing on both cameras");
+    await waitFor(() => slider.valueAsNumber === end && play.value === "Continue watching"
+        && videos.every(v => v.paused && !v.seeking && Math.abs(recordingTime(v) - end) < 120),
+        "both cameras paused at the cited clip end");
+    play.click();
+    await waitFor(() => slider.valueAsNumber > end && videos.every(v => !v.paused), "continued playback beyond the clip");
+    clip.click();
+    await waitFor(() => slider.valueAsNumber < end && videos.every(v => !v.paused && recordingTime(v) >= start && recordingTime(v) < end),
+        "both cameras replay the same cited clip");
+    play.click();
+    return true;
+}

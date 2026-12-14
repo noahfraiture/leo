@@ -17,6 +17,7 @@ const windows = new Map();
 const allCameras = cameras.map(camera => camera.id);
 let failedCameras = [], activeWindow = 0;
 let loading = null, time = config.startMs, playing = false, advancing = false;
+let clipEnd = config.clipEndMs;
 let last = performance.now(), timer = null, disposed = false;
 const lifetime = new AbortController();
 function listen(node, type, fn) {
@@ -25,12 +26,6 @@ function listen(node, type, fn) {
 function timestamp(ms) {
     const s = Math.floor(ms / 1000);
     return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") + "." + String(Math.floor(ms % 1000)).padStart(3, "0");
-}
-// The transport owns its play state and button label. Clock ticks must preserve an in-progress press.
-function setPlaying(next) {
-    if (playing === next) return;
-    playing = next;
-    play.value = next ? "Pause" : "Play";
 }
 function wake() {
     if (!disposed && timer === null) timer = setTimeout(update, 0);
@@ -80,7 +75,8 @@ function align(camera, window, position) {
         status(camera, "No footage at this moment");
         return {waiting: false, playable: false};
     }
-    if (video.readyState >= 1 && !video.seeking && Math.abs(video.currentTime - target) > (playing ? 0.12 : 0.005)) {
+    const tolerance = playing && advancing ? 0.12 : 0.005;
+    if (video.readyState >= 1 && !video.seeking && Math.abs(video.currentTime - target) > tolerance) {
         video.currentTime = target;
     }
     const waiting = video.readyState < 2 || video.seeking;
@@ -92,11 +88,12 @@ function update() {
     timer = null;
     if (disposed || !root.isConnected) return;
     const now = performance.now();
-    if (advancing) time = Math.min(config.durationMs, time + now - last);
+    const end = clipEnd ?? config.durationMs;
+    if (advancing) time = Math.min(end, time + now - last);
     last = now;
-    if (time >= config.durationMs) setPlaying(false);
-    // Keep the final recorded frame on screen when the transport reaches the exclusive session end.
-    const position = Math.min(time, Math.max(0, config.durationMs - 1));
+    if (time >= end) playing = false;
+    // At an exclusive clip or recording end, hold the last frame inside it.
+    const position = Math.min(time, Math.max(0, end - 1));
     const start = Math.floor(position / config.windowMs) * config.windowMs;
     requestWindow(start);
     const window = windows.get(start);
@@ -116,24 +113,29 @@ function update() {
             }).finally(() => { camera.starting = false; wake(); });
         }
     });
-    if (advancing && start + config.windowMs < config.durationMs && time > start + config.windowMs - 5000) {
+    if (advancing && start + config.windowMs < end && time > start + config.windowMs - 5000) {
         requestWindow(start + config.windowMs);
     }
     timeline.value = String(Math.round(time));
     clock.value = timestamp(time) + " / " + timestamp(config.durationMs);
+    // Preserve native button presses between clock ticks.
+    const label = playing ? "Pause" : time === clipEnd && time < config.durationMs ? "Continue watching" : "Play";
+    if (play.value !== label) play.value = label;
     retry.hidden = failedCameras.length === 0;
     retry.disabled = loading !== null;
     if (playing) timer = setTimeout(update, 32);
 }
-function seek(ms) {
-    setPlaying(false);
+function seek(ms, end = null) {
+    clipEnd = end;
+    playing = end !== null;
     advancing = false;
     time = Math.max(0, Math.min(config.durationMs, ms));
     update();
 }
 function toggle() {
-    if (!playing && time >= config.durationMs) seek(0);
-    setPlaying(!playing);
+    if (time === clipEnd) clipEnd = null;
+    if (time >= config.durationMs) time = 0;
+    playing = !playing;
     update();
 }
 listen(play, "click", toggle);
@@ -143,7 +145,7 @@ listen(retry, "click", () => {
 });
 listen(timeline, "input", () => seek(Number(timeline.value)));
 listen(control("pin"), "click", () => {
-    setPlaying(false);
+    playing = false;
     update();
     dioxus.send({pin: Math.round(time)});
 });
@@ -161,8 +163,10 @@ try {
     while (root.isConnected) {
         const command = await dioxus.recv();
         if (!command) break;
-        if (command.seekMs !== undefined) {
-            seek(command.seekMs);
+        if (command.playClip) {
+            seek(command.playClip.start, command.playClip.end);
+        } else if (command.seek !== undefined) {
+            seek(command.seek);
         } else if (command.startMs === loading?.startMs) {
             // A retry replaces only failed angles. The other videos keep their decoded frames.
             const angles = windows.get(command.startMs) || {};
