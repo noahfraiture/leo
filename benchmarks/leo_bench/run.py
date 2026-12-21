@@ -8,6 +8,7 @@ import re
 import tempfile
 import time
 from datetime import datetime, timezone
+from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -104,9 +105,14 @@ def run_suite(directory: Path, suite: str, cases: list[Case], model: str, endpoi
                 attempt["answers"] = score(case, choice["message"]["content"], choice["finish_reason"])
                 attempt["status"] = "scored"
             except HTTPError as exc:
-                attempt["error"] = f"HTTP {exc.code}: {exc.read(2048).decode(errors='replace')}"
+                with exc:
+                    try:
+                        detail = exc.read(2048).decode(errors="replace")
+                    except (OSError, HTTPException) as read_error:
+                        detail = str(read_error)
+                attempt["error"] = f"HTTP {exc.code}: {detail}"
                 stop = exc.code not in (400, 413, 422)
-            except (ValueError, KeyError, TypeError, IndexError, AttributeError, OSError) as exc:
+            except (ValueError, KeyError, TypeError, IndexError, AttributeError, OSError, HTTPException) as exc:
                 attempt["error"] = str(exc)
                 stop = attempt["status"] == "error"
             attempt["seconds"] = round(time.monotonic() - start, 3)

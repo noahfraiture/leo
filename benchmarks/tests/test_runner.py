@@ -5,8 +5,10 @@ import json
 import tempfile
 import threading
 import unittest
+from http.client import IncompleteRead
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 from benchmarks.leo_bench.cases import Case, Image, Question
 from benchmarks.leo_bench.protocol import score
@@ -15,6 +17,21 @@ from benchmarks.leo_bench.run import run_suite
 
 
 class RunnerTests(unittest.TestCase):
+    def test_interrupted_response_requires_explicit_retry(self):
+        frame = Image(Path("frame.jpg"), "ab" * 32, "0s")
+        case = Case("sample", "Is the light on?", (frame,), (Question("light", ("yes", "no"), "yes"),))
+        reply = {"model": "vision", "choices": [{"message": {"content": "yes"}, "finish_reason": "stop"}]}
+        with tempfile.TemporaryDirectory() as directory, patch(
+                "benchmarks.leo_bench.run.request_case", side_effect=[IncompleteRead(b"{"), reply]) as request:
+            args = (Path(directory), "light", [case], "vision", "http://127.0.0.1/v1", "", 32, 3)
+            with self.assertRaisesRegex(ValueError, "Request failed"):
+                run_suite(*args, retry_errors=False)
+            run_suite(*args, retry_errors=False)
+            self.assertEqual(request.call_count, 1)
+            path = run_suite(*args, retry_errors=True)
+            attempts = json.loads(path.read_text())["cases"]["sample"]["attempts"]
+            self.assertEqual([a["status"] for a in attempts], ["error", "scored"])
+
     def test_local_run_preserves_image_order_and_resumes_without_resending(self):
         seen = []
 
