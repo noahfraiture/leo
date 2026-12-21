@@ -1,3 +1,4 @@
+mod grid;
 #[allow(clippy::module_inception)]
 mod monitor;
 mod recording;

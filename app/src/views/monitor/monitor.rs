@@ -1,7 +1,7 @@
 use backend::recording::RecorderStatus;
 use dioxus::prelude::*;
 
-use super::recording::RecordingControls;
+use super::{grid::CameraGrid, recording::RecordingControls};
 use crate::{
     components::CameraFeed,
     operator::OperatorState,
@@ -32,13 +32,13 @@ pub fn Monitor() -> Element {
         }
     };
     rsx! {
-        section { class: "flex flex-col gap-4", aria_labelledby: "camera-monitor-title",
+        section { class: "flex min-h-0 flex-1 flex-col gap-4", aria_labelledby: "camera-monitor-title",
             h1 { id: "camera-monitor-title", "Camera monitor" }
-            div { class: "grid items-start gap-4 min-[851px]:grid-cols-[minmax(0,1fr)_minmax(15rem,0.34fr)]",
+            div { class: "grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] items-start gap-4 min-[851px]:grid-cols-[minmax(0,1fr)_clamp(15rem,24vw,20rem)] min-[851px]:grid-rows-1",
                 RecordingControls {}
-                div { class: "grid min-w-0 gap-4",
+                div { class: "flex h-full min-w-0 flex-col gap-4",
                     {bridge}
-                    div { class: "grid items-start gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))]",
+                    CameraGrid { count: state.cameras.len(),
                         for camera in &state.cameras {
                             CameraCard {
                                 key: "{camera.config.id}",

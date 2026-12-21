@@ -8,14 +8,21 @@ pub fn Layout() -> Element {
     let route = use_route::<Route>();
     let availability = use_context::<RuntimeAvailability>();
     let ready = matches!(availability, RuntimeAvailability::Ready { .. });
+    let monitoring = matches!(route, Route::Monitor {})
+        && matches!(
+            availability,
+            RuntimeAvailability::Ready { camera_count: 1.. }
+        );
     let settings = use_context::<SettingsContext>();
     rsx! {
         div { class: "flex h-screen flex-col",
+            class: if monitoring { "monitor-layout" },
             Navigation {}
             // A new route starts at its heading even when the previous page was scrolled to the bottom.
             for page in [route] {
                 main { key: "{page}", id: "body", class: "min-h-0 flex-1 overflow-y-auto",
-                    div { class: "page-width flex flex-col gap-4 pt-5 pb-10 sm:pt-7",
+                    div { class: "page-width flex flex-col gap-4",
+                        class: if monitoring { "h-full py-4" } else { "pt-5 pb-10 sm:pt-7" },
                         if ready && !matches!(page, Route::Settings {}) {
                             OperatorAlert {}
                             if !matches!(page, Route::Monitor {})
