@@ -31,6 +31,8 @@ test-e2e: css
     nix develop --command cargo test -p backend analysis::run::tests::references::a_sheet_from_another_run_is_rejected_by_scans_and_rechecks -- --ignored --exact
     nix develop --command cargo test -p backend exercise::tests::demonstration_import_accepts_common_containers_and_rejects_a_playlist -- --ignored --exact
     nix develop --command cargo test -p backend analysis::video::extractor::tests::extracts_fixture_frame_as_jpeg -- --ignored --exact
+    nix develop --command cargo test -p backend analysis::analyzer::engine::tests::full_local_ffmpeg_and_model_pipeline_uses_the_existing_fixture -- --ignored --exact
+    nix develop --command cargo test -p backend analysis::analyzer::engine::tests::full_local_ffmpeg_pipeline_resumes_with_previous_response_and_next_frames -- --ignored --exact
     nix develop --command cargo test -p backend analysis::session::tests::full_local_ffmpeg_and_mock_model_analysis_uses_pre_and_post_gap_segments -- --ignored --exact --nocapture
     nix develop --command cargo test -p camera --test rtsp_stream zoom_changes_only_the_selected_recording -- --ignored --exact
     nix develop --command cargo test -p camera --test rtsp_stream fixture_streams_h264_to_two_readers_and_stops_cleanly -- --ignored --exact

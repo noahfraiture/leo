@@ -369,7 +369,7 @@ async fn full_local_ffmpeg_and_model_pipeline_uses_the_existing_fixture() {
         ],
         exercise,
         "Start the exercise".into(),
-        crate::tests::analysis_profile(2, 0),
+        crate::tests::analysis_profile(4, 0),
         checkpoint.clone(),
     )
     .await
@@ -435,7 +435,7 @@ async fn full_local_ffmpeg_pipeline_resumes_with_previous_response_and_next_fram
         segments.clone(),
         first_session,
         "Start the exercise".into(),
-        crate::tests::analysis_profile(2, 0),
+        crate::tests::analysis_profile(4, 0),
         checkpoint.clone(),
     )
     .await
@@ -455,7 +455,7 @@ async fn full_local_ffmpeg_pipeline_resumes_with_previous_response_and_next_fram
         segments,
         resumed_session,
         "Start the exercise".into(),
-        crate::tests::analysis_profile(2, 0),
+        crate::tests::analysis_profile(4, 0),
         checkpoint,
     )
     .await
