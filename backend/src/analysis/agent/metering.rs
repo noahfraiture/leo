@@ -190,6 +190,15 @@ struct JournalLock(PathBuf);
 
 impl JournalLock {
     fn acquire(journal: &Path) -> io::Result<Self> {
+        // Keep the lock shared with older launchers. It must never be the journal itself.
+        if journal
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("lock"))
+        {
+            return Err(io::Error::other(
+                "evaluation journal cannot use the .lock extension",
+            ));
+        }
         let path = journal.with_extension("lock");
         let started = Instant::now();
         loop {
@@ -221,10 +230,19 @@ mod tests {
     use rig_core::{OneOrMany, completion::AssistantContent};
 
     #[test]
+    fn journal_names_cannot_collide_with_reservation_locks() {
+        let temp = tempfile::tempdir().unwrap();
+        for name in ["requests.lock", "requests.LOCK"] {
+            assert!(JournalLock::acquire(&temp.path().join(name)).is_err());
+        }
+    }
+
+    #[test]
     fn concurrent_writer_waits_for_the_current_reservation_to_sync() {
         let temp = tempfile::tempdir().unwrap();
         let journal = temp.path().join("requests.jsonl");
         let lock = JournalLock::acquire(&journal).unwrap();
+        assert!(temp.path().join("requests.lock").is_file());
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::scope(|scope| {
             scope.spawn(|| {
