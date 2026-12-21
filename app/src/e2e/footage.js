@@ -83,8 +83,15 @@ async function checkCitedClip(review) {
     await waitFor(() => slider.valueAsNumber === end && play.value === "Continue watching"
         && videos.every(v => v.paused && !v.seeking && Math.abs(recordingTime(v) - end) < 120),
         "both cameras paused at the cited clip end");
+    review.querySelector("[data-transport=pin]").click();
+    const pinned = await waitFor(() => enabled("review-moment"), "pin on the last moment of the clip");
     play.click();
     await waitFor(() => slider.valueAsNumber > end && videos.every(v => !v.paused), "continued playback beyond the clip");
+    pinned.click();
+    await waitFor(() => slider.valueAsNumber === end - 1 && videos.every(v => v.paused),
+        "return to the displayed moment inside the clip");
+    button("Remove timestamp").click();
+    await waitFor(() => !document.getElementById("review-moment"), "clear the test pin");
     clip.click();
     await waitFor(() => slider.valueAsNumber < end && videos.every(v => !v.paused && recordingTime(v) >= start && recordingTime(v) < end),
         "both cameras replay the same cited clip");

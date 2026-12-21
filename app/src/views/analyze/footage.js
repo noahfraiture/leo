@@ -83,6 +83,11 @@ function align(camera, window, position) {
     status(camera, waiting ? "Loading footage…" : "");
     return {waiting, playable: true};
 }
+// The clock stops at the exclusive end. The displayed frame and its pin stay inside the clip.
+function displayedPosition() {
+    const end = clipEnd ?? config.durationMs;
+    return Math.min(time, Math.max(0, end - 1));
+}
 function update() {
     if (timer !== null) clearTimeout(timer);
     timer = null;
@@ -92,8 +97,7 @@ function update() {
     if (advancing) time = Math.min(end, time + now - last);
     last = now;
     if (time >= end) playing = false;
-    // At an exclusive clip or recording end, hold the last frame inside it.
-    const position = Math.min(time, Math.max(0, end - 1));
+    const position = displayedPosition();
     const start = Math.floor(position / config.windowMs) * config.windowMs;
     requestWindow(start);
     const window = windows.get(start);
@@ -147,7 +151,7 @@ listen(timeline, "input", () => seek(Number(timeline.value)));
 listen(control("pin"), "click", () => {
     playing = false;
     update();
-    dioxus.send({pin: Math.round(time)});
+    dioxus.send({pin: Math.round(displayedPosition())});
 });
 for (const camera of cameras) {
     // A loading or unavailable-camera message can cover the video while the transport is running.
