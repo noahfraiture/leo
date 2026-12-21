@@ -5,8 +5,8 @@ document.head.append(style);
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 const waitFor = async (predicate, description, timeout = 30000) => {
-    const started = Date.now();
-    while (Date.now() - started < timeout) {
+    const started = performance.now();
+    while (performance.now() - started < timeout) {
         const value = predicate();
         if (value) return value;
         await sleep(100);
