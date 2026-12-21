@@ -190,13 +190,7 @@ fn prepare_runtime(
         handle,
         events: Arc::new(Mutex::new(Some(events))),
     };
-    let operator = match initialize_operator(&config, &recorder, runtime.log.is_some()) {
-        Ok(operator) => operator,
-        Err(message) => {
-            tracing::error!("operator state initialization failed");
-            return Bootstrap::Failed { message };
-        }
-    };
+    let operator = initialize_operator(&config, &recorder, runtime.log.is_some());
     let (preview, bridge) = prepare_preview(&config, preview_addresses);
     runtime.preview = bridge;
 
@@ -212,24 +206,21 @@ fn initialize_operator(
     config: &ResolvedSettings,
     recorder: &RecorderBootstrap,
     file_logging_available: bool,
-) -> Result<InitialOperatorState, String> {
-    OperatorState::new(
+) -> InitialOperatorState {
+    let mut operator = OperatorState::new(
         config.settings.clone(),
         config.sessions_root.clone(),
         recorder.handle.clone(),
-    )
-    .map(|mut operator| {
-        operator.participation_config_error = config.participation_error.clone();
-        if !file_logging_available {
-            let warning = "Diagnostic file logging is unavailable. Recording remains available.";
-            operator.message = Some(match operator.message.take() {
-                Some(message) => format!("{message} {warning}"),
-                None => warning.into(),
-            });
-        }
-        InitialOperatorState(Arc::new(Mutex::new(Some(operator))))
-    })
-    .map_err(|error| format!("Operator state is unavailable: {error}"))
+    );
+    operator.participation_config_error = config.participation_error.clone();
+    if !file_logging_available {
+        let warning = "Diagnostic file logging is unavailable. Recording remains available.";
+        operator.message = Some(match operator.message.take() {
+            Some(message) => format!("{message} {warning}"),
+            None => warning.into(),
+        });
+    }
+    InitialOperatorState(Arc::new(Mutex::new(Some(operator))))
 }
 
 fn prepare_preview(

@@ -5,7 +5,7 @@ use std::{
 };
 
 use backend::{
-    recording::{RecorderEvent, RecorderRuntime, RecorderSettings, RecorderStatus, test_support},
+    recording::{RecorderEvent, RecorderRuntime, RecorderStatus},
     session::{OperatorAction, SessionController, mark_recording_complete},
 };
 use serde_json::json;
@@ -25,27 +25,17 @@ struct Harness {
 
 impl Harness {
     fn new() -> Self {
-        Self::with(camera_settings())
+        Self::with(crate::test_support::camera_settings(1, 2))
     }
 
     fn with(cameras: Vec<CameraSettings>) -> Self {
         let temporary = tempfile::tempdir().expect("temporary root should be created");
-        let (runtime, recorder, _events) = test_support::spawn(
-            RecorderSettings {
-                io_timeout: Duration::from_secs(1),
-                retry_delay: Duration::from_secs(1),
-                stop_timeout: Duration::from_secs(1),
-            },
-            PathBuf::from("unused-test-ffmpeg"),
-            PathBuf::from("unused-test-ffprobe"),
-        )
-        .expect("test recorder runtime should start");
+        let (runtime, recorder) = crate::test_support::test_recorder();
         let workflow = OperatorState::new(
             crate::test_settings(cameras),
             temporary.path().join("sessions"),
             recorder,
-        )
-        .expect("workflow should initialize");
+        );
 
         Self {
             _temporary: temporary,
@@ -69,25 +59,6 @@ impl Drop for Harness {
             let _ = runtime.shutdown();
         }
     }
-}
-
-fn camera_settings() -> Vec<CameraSettings> {
-    vec![
-        CameraSettings {
-            id: 1,
-            name: "Salon 1".into(),
-            rtsp_url: "rtsp://camera-one.example/live".into(),
-            control_url: None,
-            initially_included_in_analysis: true,
-        },
-        CameraSettings {
-            id: 2,
-            name: "Salon 2".into(),
-            rtsp_url: "rtsp://camera-two.example/live".into(),
-            control_url: None,
-            initially_included_in_analysis: false,
-        },
-    ]
 }
 
 fn start_active(workflow: &mut OperatorState) -> PathBuf {

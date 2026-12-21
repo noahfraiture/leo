@@ -115,11 +115,7 @@ pub struct OperatorState {
 
 impl OperatorState {
     /// Builds initial camera state and discovers completed sessions from disk.
-    pub fn new(
-        settings: Settings,
-        session_root: PathBuf,
-        recorder: RecorderHandle,
-    ) -> Result<Self, Error> {
+    pub fn new(settings: Settings, session_root: PathBuf, recorder: RecorderHandle) -> Self {
         let cameras = settings.cameras;
         let selected_camera_id = cameras.first().map(|camera| camera.id);
         let cameras = cameras
@@ -147,11 +143,9 @@ impl OperatorState {
             recorder,
         };
         if let Err(error) = operator.refresh_sessions() {
-            operator.message = Some(format!(
-                "Session list unavailable: {error}. Recording remains available."
-            ));
+            operator.message = Some(format!("Session list unavailable: {error}"));
         }
-        Ok(operator)
+        operator
     }
 
     /// Claim a step synchronously so queued clicks cannot move the same camera twice.

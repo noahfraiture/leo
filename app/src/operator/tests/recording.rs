@@ -10,10 +10,7 @@ use std::{
 };
 
 use backend::{
-    recording::{
-        Error as RecorderError, RecorderEvent, RecorderHandle, RecorderRuntime, RecorderSettings,
-        test_support,
-    },
+    recording::{Error as RecorderError, RecorderEvent, RecorderHandle, RecorderRuntime},
     session::{OperatorAction, Session},
 };
 
@@ -22,10 +19,7 @@ use super::{
     handle_recorder_event_channel_closed, run_fault_session_with, run_start_session_with,
     run_stop_session_with, run_storage, start_is_current,
 };
-use crate::{
-    operator::{OperatorState, SessionRunState},
-    settings::CameraSettings,
-};
+use crate::operator::{OperatorState, SessionRunState};
 
 const START_UTC_MS: i64 = 1_786_552_800_000;
 
@@ -99,16 +93,7 @@ struct Harness {
 impl Harness {
     fn new() -> Self {
         let temporary = tempfile::tempdir().expect("temporary root should be created");
-        let (runtime, recorder, _events) = test_support::spawn(
-            RecorderSettings {
-                io_timeout: Duration::from_secs(1),
-                retry_delay: Duration::from_secs(1),
-                stop_timeout: Duration::from_secs(1),
-            },
-            PathBuf::from("unused-test-ffmpeg"),
-            PathBuf::from("unused-test-ffprobe"),
-        )
-        .expect("test recorder runtime should start");
+        let (runtime, recorder) = crate::test_support::test_recorder();
         Self {
             temporary,
             runtime: Some(runtime),
@@ -122,11 +107,10 @@ impl Harness {
 
     fn workflow(&self) -> OperatorState {
         OperatorState::new(
-            crate::test_settings(camera_settings()),
+            crate::test_settings(crate::test_support::camera_settings(1, 2)),
             self.session_root(),
             self.recorder.clone(),
         )
-        .expect("workflow should initialize")
     }
 
     fn shutdown(mut self) {
@@ -144,25 +128,6 @@ impl Drop for Harness {
             let _ = runtime.shutdown();
         }
     }
-}
-
-fn camera_settings() -> Vec<CameraSettings> {
-    vec![
-        CameraSettings {
-            id: 1,
-            name: "Salon 1".into(),
-            rtsp_url: "rtsp://camera-one.example/live".into(),
-            control_url: None,
-            initially_included_in_analysis: true,
-        },
-        CameraSettings {
-            id: 2,
-            name: "Salon 2".into(),
-            rtsp_url: "rtsp://camera-two.example/live".into(),
-            control_url: None,
-            initially_included_in_analysis: false,
-        },
-    ]
 }
 
 async fn make_active(operator: &mut OperatorState) -> PathBuf {

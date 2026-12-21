@@ -1,4 +1,4 @@
-//! Shared server-rendering support for view-owning test modules.
+//! Shared recorder fixtures and server-rendering support for app tests.
 
 use std::{
     path::PathBuf,
@@ -8,7 +8,7 @@ use std::{
 };
 
 use backend::{
-    recording::{RecorderRuntime, RecorderSettings, test_support},
+    recording::{RecorderHandle, RecorderRuntime, RecorderSettings, test_support},
     session::SessionController,
 };
 use dioxus::{
@@ -122,27 +122,17 @@ pub struct RenderHarness {
 
 impl RenderHarness {
     pub fn new() -> Self {
-        Self::with_cameras(camera_settings())
+        Self::with_cameras(camera_settings(17, 42))
     }
 
     pub fn with_cameras(cameras: Vec<CameraSettings>) -> Self {
         let temporary = tempfile::tempdir().expect("temporary render root should be created");
-        let (runtime, recorder, _events) = test_support::spawn(
-            RecorderSettings {
-                io_timeout: Duration::from_secs(1),
-                retry_delay: Duration::from_secs(1),
-                stop_timeout: Duration::from_secs(1),
-            },
-            PathBuf::from("unused-test-ffmpeg"),
-            PathBuf::from("unused-test-ffprobe"),
-        )
-        .expect("test recorder runtime should start");
+        let (runtime, recorder) = test_recorder();
         let operator = OperatorState::new(
             crate::test_settings(cameras),
             temporary.path().join("sessions"),
             recorder,
-        )
-        .expect("render operator state should initialize");
+        );
 
         Self {
             temporary,
@@ -223,17 +213,32 @@ impl Drop for RenderHarness {
     }
 }
 
-pub fn camera_settings() -> Vec<CameraSettings> {
+/// Operator tests need a real command channel but never launch media tools.
+pub fn test_recorder() -> (RecorderRuntime, RecorderHandle) {
+    let (runtime, recorder, _events) = test_support::spawn(
+        RecorderSettings {
+            io_timeout: Duration::from_secs(1),
+            retry_delay: Duration::from_secs(1),
+            stop_timeout: Duration::from_secs(1),
+        },
+        PathBuf::from("unused-test-ffmpeg"),
+        PathBuf::from("unused-test-ffprobe"),
+    )
+    .expect("test recorder runtime should start");
+    (runtime, recorder)
+}
+
+pub fn camera_settings(first: u32, second: u32) -> Vec<CameraSettings> {
     vec![
         CameraSettings {
-            id: 17,
+            id: first,
             name: "Salon 1".into(),
             rtsp_url: "rtsp://camera-one.example/live".into(),
             control_url: None,
             initially_included_in_analysis: true,
         },
         CameraSettings {
-            id: 42,
+            id: second,
             name: "Salon 2".into(),
             rtsp_url: "rtsp://camera-two.example/live".into(),
             control_url: None,

@@ -1,7 +1,6 @@
 use super::*;
-use backend::recording::{RecorderSettings, test_support};
 use dioxus::dioxus_core::NoOpMutations;
-use std::{cell::RefCell, path::PathBuf, rc::Rc, time::Duration};
+use std::{cell::RefCell, path::PathBuf, rc::Rc};
 
 type Contexts = (AnalysisContext, Signal<OperatorState>);
 
@@ -22,22 +21,12 @@ fn root(props: Props) -> Element {
 
 fn with_contexts(test: impl FnOnce(&mut VirtualDom, Contexts)) {
     let directory = tempfile::tempdir().unwrap();
-    let (runtime, recorder, _events) = test_support::spawn(
-        RecorderSettings {
-            io_timeout: Duration::from_secs(1),
-            retry_delay: Duration::from_secs(1),
-            stop_timeout: Duration::from_secs(1),
-        },
-        PathBuf::from("unused-test-ffmpeg"),
-        PathBuf::from("unused-test-ffprobe"),
-    )
-    .unwrap();
+    let (runtime, recorder) = crate::test_support::test_recorder();
     let operator = OperatorState::new(
         crate::test_settings(Vec::new()),
         directory.path().join("sessions"),
         recorder,
-    )
-    .unwrap();
+    );
     let contexts = Rc::new(RefCell::new(None));
     let mut dom = VirtualDom::new_with_props(
         root,
