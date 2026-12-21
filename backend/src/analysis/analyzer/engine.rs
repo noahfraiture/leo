@@ -347,7 +347,7 @@ fn load_or_new(
 }
 
 fn save_checkpoint(checkpoint: &AnalysisCheckpoint, path: &Path) -> Result<()> {
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let parent = crate::atomic_file::parent_directory(path);
     let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
     serde_json::to_writer_pretty(temporary.as_file_mut(), checkpoint)?;
     temporary.as_file_mut().write_all(b"\n")?;
