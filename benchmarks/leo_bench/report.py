@@ -4,6 +4,11 @@ import json
 from pathlib import Path
 
 
+def _model_label(result: dict) -> str:
+    settings = result["settings"]
+    return settings["model"] + (f" ({settings['revision']})" if settings["revision"] else "")
+
+
 def _assessed_labels(result: dict) -> dict:
     return {
         (case_id, question_id): attempt["answers"][question_id] == expected
@@ -29,7 +34,7 @@ def _paired(results: list[dict], baseline: str) -> list[str]:
         common = labels.keys() & reference.keys()
         gains = sum(labels[k] and not reference[k] for k in common)
         losses = sum(reference[k] and not labels[k] for k in common)
-        lines.append(f"{other['settings']['model']} vs {baseline} on {len(common)} jointly assessed judgments: "
+        lines.append(f"{_model_label(other)} vs {_model_label(matches[0])} on {len(common)} jointly assessed judgments: "
                      f"{gains} gained, {losses} lost, {len(common) - gains - losses} tied in correctness.")
     return lines
 
@@ -68,8 +73,7 @@ def compare(directory: Path, baseline: str | None = None) -> str:
                     invalid += n
                 else:
                     failed += n
-            settings = result["settings"]
-            label = settings["model"] + (f" ({settings['revision']})" if settings["revision"] else "")
+            label = _model_label(result)
             lines.append(f"| {label} | {correct}/{total} | {assessed} | {invalid} | {failed} | {pending} | {seconds:.1f}s |")
         lines.append("")
         if baseline:

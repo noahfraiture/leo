@@ -32,6 +32,16 @@ class RunnerTests(unittest.TestCase):
             attempts = json.loads(path.read_text())["cases"]["sample"]["attempts"]
             self.assertEqual([a["status"] for a in attempts], ["error", "scored"])
 
+    def test_paired_results_distinguish_revisions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for model, revision in [("reference", "v1"), ("vision", "q4"), ("vision", "q8")]:
+                settings = dict(suite="light", protocol_sha256="same", model=model, revision=revision)
+                (root / f"{revision}.json").write_text(json.dumps({"settings": settings, "cases": {}}))
+            report = compare(root, "reference")
+            for revision in ["q4", "q8"]:
+                self.assertIn(f"vision ({revision}) vs reference (v1)", report)
+
     def test_local_run_preserves_image_order_and_resumes_without_resending(self):
         seen = []
 
