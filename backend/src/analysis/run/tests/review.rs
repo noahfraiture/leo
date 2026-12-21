@@ -61,17 +61,19 @@ async fn review_writes_reject_a_replaced_session_and_preserve_saved_history() {
 fn history_reports_noncanonical_run_folders_without_reloading_another_path() {
     let fixture = Fixture::new("http://127.0.0.1:1/v1");
     let snapshot = fixture.snapshot();
+    let session_id = snapshot.inputs.initial_evidence.session_id;
     let original = fixture.store.directory(fixture.run_id).unwrap();
     let alias = original.with_file_name(fixture.run_id.simple().to_string());
     std::fs::create_dir(&alias).unwrap();
     std::fs::write(alias.join("inputs.json"), b"interrupted alias").unwrap();
 
     // A second spelling must not load the healthy canonical folder a second time.
-    let history = fixture
-        .store
-        .history(snapshot.inputs.initial_evidence.session_id)
-        .unwrap();
+    let history = fixture.store.history(session_id).unwrap();
     assert_eq!(history.runs.len(), 1);
+    assert_eq!(
+        fixture.store.latest_inbox_run(session_id).unwrap(),
+        Some((&snapshot).into())
+    );
     assert_eq!(history.archived.len(), 1);
     assert_eq!(history.archived[0].directory, alias);
     assert_eq!(history.archived[0].name, "Unavailable run");
@@ -82,11 +84,9 @@ fn history_reports_noncanonical_run_folders_without_reloading_another_path() {
         fixture.store.session_directory.join("canonical-run-backup"),
     )
     .unwrap();
-    let history = fixture
-        .store
-        .history(snapshot.inputs.initial_evidence.session_id)
-        .unwrap();
+    let history = fixture.store.history(session_id).unwrap();
     assert!(history.runs.is_empty());
+    assert!(fixture.store.latest_inbox_run(session_id).is_err());
     assert_eq!(history.archived.len(), 1);
     assert_eq!(history.archived[0].directory, alias);
     assert_eq!(

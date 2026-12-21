@@ -30,7 +30,7 @@ pub fn Recordings() -> Element {
                 recordings
                     .into_iter()
                     .map(|(id, directory)| {
-                        let summary = match RunStore::new(&directory).latest_inbox_run() {
+                        let summary = match RunStore::new(&directory).latest_inbox_run(id) {
                             Ok(Some(run)) => RecordingSummary::from(run),
                             Ok(None) => RecordingSummary::without_run("Not analyzed"),
                             Err(_) => RecordingSummary::without_run("Needs attention"),

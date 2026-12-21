@@ -1,8 +1,10 @@
 //! Lightweight recording-inbox projection of the latest saved run.
 use super::{
     CriterionAssessment, HumanCorrection, OperatorReview, RunError, RunResult, RunSnapshot,
-    RunStage, RunStore, review,
-    store::{MAX_JSON_BYTES, read_json, require_directory},
+    RunStage, RunStore,
+    history::{RunFolder, discover},
+    review,
+    store::{MAX_JSON_BYTES, read_json},
 };
 use crate::exercise::Checklist;
 use serde::{Deserialize, de::DeserializeOwned};
@@ -42,8 +44,16 @@ struct RunHeader {
 }
 
 #[derive(Deserialize)]
-struct FrozenExercise {
+#[serde(rename_all = "camelCase")]
+struct InputHeader {
     exercise: ExerciseHeader,
+    initial_evidence: RecordingHeader,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RecordingHeader {
+    session_id: Uuid,
 }
 
 #[derive(Deserialize)]
@@ -64,47 +74,43 @@ struct Findings {
 
 impl RunStore {
     /// Summarize the newest saved run without opening recording media or provider responses.
-    pub fn latest_inbox_run(&self) -> RunResult<Option<InboxRun>> {
-        let root = self.session_directory.join("analyses");
-        if !root.try_exists()? {
-            return Ok(None);
-        }
-        require_directory(&root)?;
-        let mut latest = None;
+    pub fn latest_inbox_run(&self, session_id: Uuid) -> RunResult<Option<InboxRun>> {
+        let mut candidates = Vec::new();
         let mut unavailable = false;
-        for entry in fs::read_dir(&root)? {
-            let entry = entry?;
-            let name = entry.file_name();
-            let Some(id) = name.to_str().and_then(|name| Uuid::parse_str(name).ok()) else {
-                continue;
-            };
-            if name != id.to_string().as_str() || !entry.file_type()?.is_dir() {
+        for folder in discover(self)? {
+            let RunFolder::Canonical { id, path } = folder else {
                 unavailable = true;
                 continue;
-            }
-            match read_header::<RunHeader>(&entry.path().join("inputs.json")) {
+            };
+            match read_header::<RunHeader>(&path.join("inputs.json")) {
                 Ok(header) if header.id == id && header.schema_version == 2 => {
-                    latest = latest.max(Some((header.created_utc_ms, id)));
+                    candidates.push((header.created_utc_ms, id, path));
                 }
                 _ => unavailable = true,
             }
         }
-        match latest {
-            Some((_, id)) => {
-                let directory = root.join(id.to_string());
-                let FrozenExercise { exercise } = read_header(&directory.join("inputs.json"))?;
-                let CheckpointHeader { stage } = read_header(&directory.join("checkpoint.json"))?;
-                let reviewed = stage == RunStage::Ready
-                    && all_checkpoints_reviewed(&directory, id, &exercise.checklist)?;
-                Ok(Some(InboxRun {
-                    exercise_name: exercise.name,
-                    stage,
-                    reviewed,
-                }))
+        // Inspect the larger exercise header only until we find this recording's latest run.
+        candidates.sort_unstable();
+        for (_, id, directory) in candidates.into_iter().rev() {
+            let frozen: InputHeader = read_header(&directory.join("inputs.json"))?;
+            if frozen.initial_evidence.session_id != session_id {
+                unavailable = true;
+                continue;
             }
-            None if unavailable => Err(RunError::Invalid("Saved analysis is unavailable".into())),
-            None => Ok(None),
+            let exercise = frozen.exercise;
+            let CheckpointHeader { stage } = read_header(&directory.join("checkpoint.json"))?;
+            let reviewed = stage == RunStage::Ready
+                && all_checkpoints_reviewed(&directory, id, &exercise.checklist)?;
+            return Ok(Some(InboxRun {
+                exercise_name: exercise.name,
+                stage,
+                reviewed,
+            }));
         }
+        if unavailable {
+            return Err(RunError::Invalid("Saved analysis is unavailable".into()));
+        }
+        Ok(None)
     }
 }
 
@@ -154,21 +160,29 @@ fn read_header<T: DeserializeOwned>(path: &Path) -> RunResult<T> {
     let mut input = BufReader::new(File::open(path)?.take(MAX_JSON_BYTES + 1));
     let mut head = (&mut input).take(32 * 1024);
     let mut fields = Vec::new();
-    let mut start = 0;
-    while head.read_until(b'\n', &mut fields)? != 0 {
-        let line = &fields[start..];
-        if line.starts_with(b"  ")
-            && line.get(2).is_some_and(|c| !c.is_ascii_whitespace())
-            && line.ends_with(b",\n")
-        {
-            let comma = fields.len() - 2;
-            fields[comma] = b'}';
-            if let Ok(value) = serde_json::from_slice(&fields) {
-                return Ok(value);
-            }
-            fields[comma] = b',';
+    loop {
+        let start = fields.len();
+        if head.read_until(b'\n', &mut fields)? == 0 {
+            break;
         }
-        start = fields.len();
+        let line = &fields[start..];
+        if !line.ends_with(b",\n") {
+            continue;
+        }
+        // sessionId opens initialEvidence. Close both objects before its large frame arrays.
+        let ending = if line.starts_with(b"    \"sessionId\": ") {
+            b"}}"
+        } else if line.starts_with(b"  ") && !line[2].is_ascii_whitespace() {
+            b"}\n"
+        } else {
+            continue;
+        };
+        let comma = fields.len() - 2;
+        fields[comma..].copy_from_slice(ending);
+        if let Ok(value) = serde_json::from_slice(&fields) {
+            return Ok(value);
+        }
+        fields[comma..].copy_from_slice(b",\n");
     }
     Ok(serde_json::from_reader(fields.as_slice().chain(input))?)
 }

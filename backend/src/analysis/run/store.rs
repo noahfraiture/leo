@@ -1,5 +1,5 @@
 //! Atomic local run persistence. Saved responses are the source of truth after interruption.
-use super::{RunError, RunResult, legacy::ArchivedRun, model::*};
+use super::{RunError, RunResult, model::*};
 use crate::{
     FileLock,
     exercise::{DemonstrationVideo, ExerciseStore, ImageAsset, MAX_IMAGE_BYTES},
@@ -14,13 +14,6 @@ use std::{
 use uuid::Uuid;
 
 pub const MAX_JSON_BYTES: u64 = 64 * 1024 * 1024;
-
-/// History tolerates one damaged or older run without hiding other recordings' results.
-#[derive(Debug, Clone, Default)]
-pub struct RunHistory {
-    pub runs: Vec<RunSnapshot>,
-    pub archived: Vec<ArchivedRun>,
-}
 
 /// Blocking store under a single session's analyses directory. UI callers use a worker.
 #[derive(Debug, Clone)]
@@ -87,57 +80,6 @@ impl RunStore {
         fs::rename(temporary.path(), root.join(inputs.id.to_string()))?;
         File::open(root)?.sync_all()?;
         Ok(inputs)
-    }
-
-    /// List this recording's current runs and retain foreign, damaged or retired runs as unavailable.
-    pub fn history(&self, session_id: Uuid) -> RunResult<RunHistory> {
-        let root = self.session_directory.join("analyses");
-        let mut history = RunHistory::default();
-        if !root.try_exists()? {
-            return Ok(history);
-        }
-        require_directory(&root)?;
-        for entry in fs::read_dir(root)? {
-            let entry = entry?;
-            let Some(id) = entry
-                .file_name()
-                .to_str()
-                .and_then(|name| Uuid::parse_str(name).ok())
-            else {
-                continue;
-            };
-            if entry.file_name() != id.to_string().as_str() || !entry.file_type()?.is_dir() {
-                history.archived.push(ArchivedRun {
-                    id,
-                    directory: entry.path(),
-                    name: "Unavailable run".into(),
-                    message:
-                        "Saved run folder name or type is invalid. Original files are preserved."
-                            .into(),
-                    ..Default::default()
-                });
-                continue;
-            }
-            match self.load(id) {
-                Ok(run) if run.inputs.initial_evidence.session_id == session_id => {
-                    history.runs.push(run)
-                }
-                Ok(_) => history.archived.push(super::legacy::read(
-                    self,
-                    id,
-                    "Saved run belongs to another recording. Original files are preserved.".into(),
-                )),
-                Err(error) => {
-                    history
-                        .archived
-                        .push(super::legacy::read(self, id, error.to_string()))
-                }
-            }
-        }
-        history
-            .runs
-            .sort_by_key(|run| std::cmp::Reverse((run.inputs.created_utc_ms, run.inputs.id)));
-        Ok(history)
     }
 
     /// Recover complete requests from response files even when the last checkpoint was interrupted.

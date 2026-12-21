@@ -2,6 +2,7 @@
 mod engine;
 mod error;
 mod examples;
+mod history;
 mod inbox;
 mod jobs;
 mod legacy;
@@ -19,6 +20,7 @@ pub use engine::{
     CreateRun, ExecuteRun, create_run, execute_pausable_run, execute_run, execute_run_with_model,
 };
 pub use error::{RunError, RunResult};
+pub use history::RunHistory;
 pub use inbox::InboxRun;
 pub use legacy::ArchivedRun;
 pub use model::{
@@ -27,4 +29,4 @@ pub use model::{
     RunCheckpoint, RunInputs, RunSnapshot, RunStage, SavedResponse, ScanFinding, ScanObservation,
     StudentAssessment, StudentOutcome,
 };
-pub use store::{RunHistory, RunStore};
+pub use store::RunStore;
