@@ -1,6 +1,7 @@
 //! Host recording supervision plus finalized local segment discovery and validation.
 
 mod error;
+mod probe;
 mod recorder;
 mod segment;
 

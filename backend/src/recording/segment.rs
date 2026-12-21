@@ -4,19 +4,16 @@ use std::{
     collections::HashSet,
     ffi::OsStr,
     fs,
-    io::Read,
     path::{Path, PathBuf},
-    process::{Child, Command, ExitStatus, Stdio},
-    sync::atomic::{AtomicBool, Ordering},
-    thread,
-    time::{Duration, Instant},
+    sync::atomic::AtomicBool,
+    time::Duration,
 };
 
-use serde::Deserialize;
+use super::{
+    error::{Error, Result},
+    probe::probe_media,
+};
 
-use super::error::{Error, Result};
-
-const PROBE_POLL_INTERVAL: Duration = Duration::from_millis(50);
 const DISCOVERY_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// One finalized local recording segment with exclusive UTC bounds.
@@ -27,32 +24,6 @@ pub struct RecordingSegment {
     pub end_utc_ms: i64,
     /// Direct finalized-file path discovered without following links.
     pub path: PathBuf,
-}
-
-/// FFprobe timing needed to align and bound one local recording segment.
-#[derive(Debug)]
-pub struct ProbedMedia {
-    /// Container start time rounded down to milliseconds.
-    pub start_time_ms: i64,
-    /// Positive media span after subtracting the rounded container start.
-    pub media_span_ms: i64,
-}
-
-#[derive(Deserialize)]
-struct ProbeOutput {
-    streams: Vec<ProbeStream>,
-    format: ProbeFormat,
-}
-
-#[derive(Deserialize)]
-struct ProbeStream {
-    index: u32,
-}
-
-#[derive(Deserialize)]
-struct ProbeFormat {
-    start_time: String,
-    duration: String,
 }
 
 /// Duration of an imported, normalized local video, in milliseconds.
@@ -179,188 +150,6 @@ fn validate_camera_ids(camera_ids: &[u32]) -> Result<()> {
         }
     }
     Ok(())
-}
-
-/// Probes one media file with bounded process and stdout-reader lifetimes.
-pub fn probe_media(
-    ffprobe: &Path,
-    path: &Path,
-    timeout: Duration,
-    shutdown: &AtomicBool,
-) -> Result<ProbedMedia> {
-    if shutdown.load(Ordering::Relaxed) {
-        return Err(Error::Shutdown);
-    }
-
-    let started = Instant::now();
-    let mut child = Command::new(ffprobe)
-        .args([
-            "-v",
-            "error",
-            "-select_streams",
-            "v",
-            "-show_entries",
-            "stream=index:format=start_time,duration",
-            "-of",
-            "json",
-        ])
-        .arg(path)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()?;
-    let Some(stdout) = child.stdout.take() else {
-        let mut first_error = Some(Error::Io(std::io::Error::other(
-            "FFprobe stdout was not piped",
-        )));
-        kill_and_wait(&mut child, &mut first_error);
-        return Err(first_error.expect("missing stdout was recorded"));
-    };
-    let reader = match thread::Builder::new()
-        .name("ffprobe-stdout".into())
-        .spawn(move || {
-            let mut output = Vec::new();
-            let mut stdout = stdout;
-            stdout.read_to_end(&mut output)?;
-            Ok::<_, std::io::Error>(output)
-        }) {
-        Ok(reader) => reader,
-        Err(error) => {
-            let mut first_error = Some(Error::Io(error));
-            kill_and_wait(&mut child, &mut first_error);
-            return Err(first_error.expect("reader spawn failure was recorded"));
-        }
-    };
-
-    let mut status = None;
-    let mut first_error = None;
-    loop {
-        match child.try_wait() {
-            Ok(Some(exit_status)) => {
-                status = Some(exit_status);
-                break;
-            }
-            Ok(None) => {}
-            Err(error) => {
-                first_error = Some(Error::Io(error));
-                break;
-            }
-        }
-        if shutdown.load(Ordering::Relaxed) {
-            first_error = Some(Error::Shutdown);
-            break;
-        }
-        let elapsed = started.elapsed();
-        if elapsed >= timeout {
-            first_error = Some(Error::ProbeTimeout);
-            break;
-        }
-        thread::sleep(PROBE_POLL_INTERVAL.min(timeout.saturating_sub(elapsed)));
-    }
-
-    if status.is_some() {
-        record_cleanup_result(child.wait(), &mut status, &mut first_error);
-    } else {
-        kill_and_wait_with_status(&mut child, &mut status, &mut first_error);
-    }
-    if first_error.is_none() && status.is_some_and(|status| !status.success()) {
-        first_error = Some(Error::InvalidMedia);
-    }
-
-    let output = match reader.join() {
-        Ok(Ok(output)) => Some(output),
-        Ok(Err(error)) => {
-            record_first_error(&mut first_error, Error::Io(error));
-            None
-        }
-        Err(_) => {
-            record_first_error(
-                &mut first_error,
-                Error::Io(std::io::Error::other("FFprobe stdout reader panicked")),
-            );
-            None
-        }
-    };
-    if let Some(error) = first_error {
-        return Err(error);
-    }
-
-    parse_probe_output(&output.expect("successful stdout read was retained"))
-}
-
-fn kill_and_wait(child: &mut Child, first_error: &mut Option<Error>) {
-    let mut status = None;
-    kill_and_wait_with_status(child, &mut status, first_error);
-}
-
-fn kill_and_wait_with_status(
-    child: &mut Child,
-    status: &mut Option<ExitStatus>,
-    first_error: &mut Option<Error>,
-) {
-    if let Err(error) = child.kill() {
-        record_first_error(first_error, Error::Io(error));
-    }
-    record_cleanup_result(child.wait(), status, first_error);
-}
-
-fn record_cleanup_result(
-    result: std::io::Result<ExitStatus>,
-    status: &mut Option<ExitStatus>,
-    first_error: &mut Option<Error>,
-) {
-    match result {
-        Ok(exit_status) => *status = Some(exit_status),
-        Err(error) => record_first_error(first_error, Error::Io(error)),
-    }
-}
-
-fn record_first_error(first_error: &mut Option<Error>, error: Error) {
-    if first_error.is_none() {
-        *first_error = Some(error);
-    }
-}
-
-fn parse_probe_output(output: &[u8]) -> Result<ProbedMedia> {
-    let output: ProbeOutput = serde_json::from_slice(output).map_err(Error::ProbeJson)?;
-    let [stream] = output.streams.as_slice() else {
-        return Err(Error::InvalidMedia);
-    };
-    let _ = stream.index;
-    let start = output
-        .format
-        .start_time
-        .parse::<f64>()
-        .map_err(|_| Error::InvalidMediaDuration)?;
-    let duration = output
-        .format
-        .duration
-        .parse::<f64>()
-        .map_err(|_| Error::InvalidMediaDuration)?;
-    if !start.is_finite() || start < 0.0 || !duration.is_finite() || duration <= 0.0 {
-        return Err(Error::InvalidMediaDuration);
-    }
-
-    let start_time_ms = checked_millis(start, f64::floor)?;
-    let duration_ms = checked_millis(duration, f64::ceil)?;
-    let media_span_ms = duration_ms
-        .checked_sub(start_time_ms)
-        .filter(|span| *span > 0)
-        .ok_or(Error::InvalidMediaDuration)?;
-    Ok(ProbedMedia {
-        start_time_ms,
-        media_span_ms,
-    })
-}
-
-fn checked_millis(seconds: f64, round: fn(f64) -> f64) -> Result<i64> {
-    let milliseconds = round(seconds * 1_000.0);
-    if !milliseconds.is_finite()
-        || milliseconds < i64::MIN as f64
-        || milliseconds >= i64::MAX as f64
-    {
-        return Err(Error::InvalidMediaDuration);
-    }
-    Ok(milliseconds as i64)
 }
 
 #[cfg(all(test, unix))]

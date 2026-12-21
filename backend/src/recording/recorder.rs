@@ -6,7 +6,7 @@ use std::{
     fs::{self, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
-    process::{ChildStderr, Command, ExitStatus, Stdio},
+    process::{ChildStderr, ExitStatus},
     sync::{
         Arc, Mutex, MutexGuard,
         atomic::{AtomicBool, Ordering},
@@ -32,7 +32,8 @@ use url::Url;
 
 use super::{
     error::{Error, Result},
-    segment::{RecordingSegment, probe_media},
+    probe::{preflight, probe_media},
+    segment::RecordingSegment,
 };
 
 const CHILD_POLL_INTERVAL: Duration = Duration::from_millis(50);
@@ -867,53 +868,6 @@ fn validate_start(cameras: &[RecordingCamera], recordings_root: &Path) -> Result
         }
     }
     Ok(())
-}
-
-fn preflight(executable: &Path, timeout: Duration) -> Result<()> {
-    let started = Instant::now();
-    let mut child = Command::new(executable)
-        .arg("-version")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
-    let mut status = None;
-    let mut first_error = None;
-    loop {
-        match child.try_wait() {
-            Ok(Some(exit_status)) => {
-                status = Some(exit_status);
-                break;
-            }
-            Ok(None) => {}
-            Err(error) => {
-                first_error = Some(Error::Io(error));
-                break;
-            }
-        }
-        let elapsed = started.elapsed();
-        if elapsed >= timeout {
-            first_error = Some(Error::RecorderPreflightTimeout);
-            break;
-        }
-        thread::sleep(CHILD_POLL_INTERVAL.min(timeout.saturating_sub(elapsed)));
-    }
-
-    if status.is_none()
-        && let Err(error) = child.kill()
-    {
-        record_first_error(&mut first_error, Error::Io(error));
-    }
-    match child.wait() {
-        Ok(exit_status) => status = Some(exit_status),
-        Err(error) => record_first_error(&mut first_error, Error::Io(error)),
-    }
-    if first_error.is_none() && status.is_some_and(|status| !status.success()) {
-        first_error = Some(Error::RecorderPreflightFailed);
-    }
-    match first_error {
-        Some(error) => Err(error),
-        None => Ok(()),
-    }
 }
 
 /// Inputs needed to execute one bounded FFmpeg recording process.

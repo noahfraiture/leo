@@ -305,11 +305,11 @@ fn list_segments_rejects_overlapping_intervals() {
     let adjacent = tempfile::tempdir().unwrap();
     let camera = camera_directory(adjacent.path(), 1);
     let adjacent_first = write_segment(&camera, "1000.mkv");
-    let adjacent_second = write_segment(&camera, "2000.mkv");
+    let adjacent_second = write_segment(&camera, "3007.mkv");
     let probe_directory = tempfile::tempdir().unwrap();
     let ffprobe = fake_ffprobe(
         &probe_directory,
-        &valid_probe("0", "1"),
+        &valid_probe("0", "2.007000"),
         0,
         &[
             &overlapping_first,
