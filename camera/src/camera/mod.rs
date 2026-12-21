@@ -3,4 +3,4 @@ mod camera;
 mod error;
 
 pub(crate) use camera::Camera;
-pub(crate) use error::Error;
+pub(crate) use error::OutOfRange;

@@ -20,7 +20,7 @@ pub(super) enum Error {
     #[error("Unsupported PTZ command")]
     UnsupportedCommand,
     #[error(transparent)]
-    Camera(#[from] camera::Error),
+    Camera(#[from] camera::OutOfRange),
 }
 
 impl IntoResponse for Error {

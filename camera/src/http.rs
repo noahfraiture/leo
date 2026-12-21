@@ -103,6 +103,10 @@ mod tests {
                 "Error:rpan must be between -360 and 360",
             ),
             (
+                "/axis-cgi/com/ptz.cgi?rtilt=361",
+                "Error:rtilt must be between -360 and 360",
+            ),
+            (
                 "/axis-cgi/com/ptz.cgi?rpan=invalid",
                 "Error:Invalid PTZ query",
             ),
