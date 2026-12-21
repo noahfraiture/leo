@@ -209,9 +209,13 @@ impl Fixture {
         let snapshot = self.snapshot();
         let cache = self.store.directory(self.run_id).unwrap().join("cache");
         for frame in &snapshot.checkpoint.evidence.frames {
-            let key = store::hash(
-                &serde_json::to_vec(&(frame, snapshot.inputs.evidence_policy.image_size)).unwrap(),
-            );
+            let source = &snapshot.checkpoint.evidence.sources[frame.source_index];
+            let key = super::super::media::candidate_cache_key(
+                source,
+                frame,
+                snapshot.inputs.evidence_policy.image_size,
+            )
+            .unwrap();
             let bytes = b"fixture jpeg bytes";
             store::write_bytes(&cache.join(format!("{key}.jpg")), bytes, true).unwrap();
             store::write_json(

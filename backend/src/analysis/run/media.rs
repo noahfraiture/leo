@@ -1,9 +1,10 @@
-use std::fs;
+use std::{io::Read, path::Path};
 use tokio_util::sync::CancellationToken;
 
-use super::super::{SentImage, materialize_frame};
+use super::super::{CandidateFrame, RecordingSource, SentImage, materialize_frame};
 use super::{JobRecord, RunError, RunResult, RunSnapshot, RunStore, store};
 use crate::model::{ImageFormat, ImageRole, StructuredImage};
+use crate::profiles::ImageSizePolicy;
 
 /// Images and their identities for a single bounded request; never the complete recording.
 #[derive(Default)]
@@ -36,13 +37,44 @@ pub fn prepare_images(
     })
 }
 
+/// Frame IDs and offsets repeat across recordings. A cache entry belongs to one source file.
+pub fn candidate_cache_key(
+    source: &RecordingSource,
+    frame: &CandidateFrame,
+    size: ImageSizePolicy,
+) -> RunResult<String> {
+    Ok(store::hash(&serde_json::to_vec(&(
+        &source.sha256,
+        frame,
+        size,
+    ))?))
+}
+
+fn cached_frame(path: &Path, sent: &SentImage, id: &str) -> RunResult<Vec<u8>> {
+    let file = crate::MediaFile::inspect(path)?;
+    if sent.candidate_id != id || sent.size_bytes != file.byte_length() || sent.size_bytes == 0 {
+        return Err(RunError::Invalid("Candidate image cache changed".into()));
+    }
+    let mut bytes = Vec::new();
+    let mut reader = file.open()?;
+    (&mut reader)
+        .take(sent.size_bytes)
+        .read_to_end(&mut bytes)?;
+    file.check_reader(&reader)?;
+    if sent.sha256 != store::hash(&bytes) {
+        return Err(RunError::Invalid("Candidate image cache changed".into()));
+    }
+    Ok(bytes)
+}
+
 fn candidates(
     store: &RunStore,
     snapshot: &RunSnapshot,
     job: &JobRecord,
     pause: &CancellationToken,
 ) -> RunResult<(Vec<StructuredImage>, Vec<SentImage>)> {
-    let directory = store.directory(snapshot.inputs.id)?;
+    let cache = store.directory(snapshot.inputs.id)?.join("cache");
+    store::ensure_directory(&cache)?;
     let mut images = Vec::new();
     let mut sent_images = Vec::new();
     for id in &job.frame_ids {
@@ -54,22 +86,14 @@ fn candidates(
             .evidence
             .frame(id)
             .ok_or_else(|| RunError::Invalid("Unknown candidate image".into()))?;
-        snapshot.checkpoint.evidence.source_for(frame)?;
-        let cache_key = store::hash(&serde_json::to_vec(&(
-            frame,
-            snapshot.inputs.evidence_policy.image_size,
-        ))?);
-        let image_path = directory.join("cache").join(format!("{cache_key}.jpg"));
-        let identity_path = directory.join("cache").join(format!("{cache_key}.json"));
+        let source = snapshot.checkpoint.evidence.source_for(frame)?;
+        let cache_key =
+            candidate_cache_key(source, frame, snapshot.inputs.evidence_policy.image_size)?;
+        let image_path = cache.join(format!("{cache_key}.jpg"));
+        let identity_path = cache.join(format!("{cache_key}.json"));
         let (bytes, sent) = if identity_path.try_exists()? && image_path.try_exists()? {
             let sent: SentImage = store::read_json(&identity_path)?;
-            let bytes = fs::read(&image_path)?;
-            if sent.candidate_id != *id
-                || sent.size_bytes != bytes.len() as u64
-                || sent.sha256 != store::hash(&bytes)
-            {
-                return Err(RunError::Invalid("Candidate image cache changed".into()));
-            }
+            let bytes = cached_frame(&image_path, &sent, id)?;
             (bytes, sent)
         } else {
             let (bytes, sent) = materialize_frame(

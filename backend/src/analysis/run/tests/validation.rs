@@ -40,6 +40,33 @@ async fn provider_connection_destination_changes_stay_rejected() {
 }
 
 #[test]
+fn a_saved_scan_cannot_complete_a_different_window() {
+    let fixture = Fixture::new("http://127.0.0.1:1/v1");
+    let snapshot = fixture.snapshot();
+    let jobs = &snapshot.checkpoint.jobs;
+    let response = scan_response(&snapshot);
+    fixture
+        .store
+        .save_response(&snapshot, &jobs[0], &response)
+        .unwrap();
+    let responses = fixture
+        .store
+        .directory(fixture.run_id)
+        .unwrap()
+        .join("responses");
+    std::fs::copy(
+        responses.join(format!("{}.json", jobs[0].id)),
+        responses.join(format!("{}.json", jobs[1].id)),
+    )
+    .unwrap();
+
+    assert!(matches!(
+        fixture.store.load(fixture.run_id),
+        Err(RunError::Invalid(_))
+    ));
+}
+
+#[test]
 fn oversized_json_cannot_replace_a_checkpoint_or_publish_a_new_file() {
     let fixture = Fixture::new("http://127.0.0.1:1/v1");
     let directory = fixture.store.directory(fixture.run_id).unwrap();
@@ -181,6 +208,62 @@ async fn cached_images_cannot_send_inconsistent_timeline_labels_to_a_provider() 
     assert_eq!(paused.checkpoint.stage, RunStage::Paused);
     assert!(paused.checkpoint.assessments.is_empty());
 }
+
+#[test]
+fn a_checkpoint_cannot_replace_the_frozen_video_sources() {
+    let fixture = Fixture::new("http://127.0.0.1:1/v1");
+    let mut checkpoint = fixture.snapshot().checkpoint;
+    checkpoint.evidence.sources[0].sha256 = super::super::store::hash(b"replacement");
+    fixture
+        .store
+        .save_checkpoint(fixture.run_id, &checkpoint)
+        .unwrap();
+
+    assert!(matches!(
+        fixture.store.load(fixture.run_id),
+        Err(RunError::Invalid(_))
+    ));
+}
+
+#[test]
+fn scans_reject_a_link_to_another_cache_directory() {
+    let fixture = Fixture::new("http://127.0.0.1:1/v1");
+    let snapshot = fixture.snapshot();
+    let directory = fixture.store.directory(fixture.run_id).unwrap();
+    let cache = directory.join("cache");
+    std::fs::rename(&cache, directory.join("other")).unwrap();
+    std::os::unix::fs::symlink("other", &cache).unwrap();
+
+    assert!(matches!(
+        jobs::prepare(
+            &fixture.store,
+            &snapshot,
+            &snapshot.checkpoint.jobs[0],
+            &Default::default()
+        ),
+        Err(RunError::Invalid(_))
+    ));
+}
+
+#[test]
+fn cached_frames_from_another_recording_cannot_supply_a_scan_at_the_same_offsets() {
+    let fixture = Fixture::new("http://127.0.0.1:1/v1");
+    let mut snapshot = fixture.snapshot();
+    let scan = &snapshot.checkpoint.jobs[0];
+    let pause = Default::default();
+    // Both recordings use the same camera and frame times. Only the first has cached images.
+    jobs::prepare(&fixture.store, &snapshot, scan, &pause).unwrap();
+    let other = super::super::store::hash(b"different recording");
+    snapshot.checkpoint.evidence.sources[0].sha256 = other.clone();
+    snapshot.inputs.initial_evidence.sources[0].sha256 = other;
+    std::fs::remove_file(fixture.store.session_directory.join("source.mkv")).unwrap();
+
+    assert!(matches!(
+        jobs::prepare(&fixture.store, &snapshot, scan, &pause),
+        Err(RunError::Evidence(_))
+    ));
+}
+
 fn finding(snapshot: &RunSnapshot, judgment: Judgment) -> Finding {
     Finding {
         criterion_id: snapshot.inputs.exercise.checklist.criteria[0]

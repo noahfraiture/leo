@@ -57,6 +57,8 @@ sessions/<recording>/analyses/<run-id>/
 
 Starting a run verifies the recording and the published exercise. Each accepted reply is saved before advancing its checkpoint. A provider failure pauses the run. Resume checks the saved connection, prompt version and media identities and reuses accepted work. A call interrupted before its reply reached disk can be sent again. Credentials stay outside run inputs.
 
+Cached student frames are keyed by the source video digest, frame and requested size. If an older cache lacks that identity, Leo regenerates the requested image from the original recording. Already accepted responses stay on disk.
+
 Checkpoint saves check the finding and previous decision version under a run-local lock. A review mark, judgment, comment and timestamp are written together. An overall assessment is tied to the versions of every reviewed checkpoint. Selecting another recording, run or checkpoint preserves its own unsaved edits during the desktop session.
 
 Completed runs retain their frozen inputs and original decisions. Earlier schema-2 runs can supply corrections from `review.json`. The old prompt version requires starting a new run for further model work. Run-format 1 appears in the read-only archive. A damaged or missing run is reported separately from other saved runs.

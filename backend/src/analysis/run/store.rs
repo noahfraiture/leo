@@ -97,6 +97,7 @@ impl RunStore {
         if inputs.schema_version != 2
             || inputs.id != id
             || checkpoint.evidence.session_id != inputs.initial_evidence.session_id
+            || checkpoint.evidence.sources != inputs.initial_evidence.sources
         {
             return Err(RunError::Invalid("Run identity or schema mismatch".into()));
         }
@@ -140,13 +141,13 @@ impl RunStore {
             .as_deref()
             .map(serde_json::from_slice)
             .transpose()?;
-        for response in &snapshot.responses {
-            let job = snapshot
-                .checkpoint
-                .jobs
-                .iter()
-                .find(|job| job.id == response.job_id)
-                .ok_or_else(|| RunError::Invalid("Unrecognized saved response".into()))?;
+        // Responses were read in job order. Validate each against the job that owns its file.
+        let completed = snapshot
+            .checkpoint
+            .jobs
+            .iter()
+            .filter(|job| job.state == JobState::Complete);
+        for (job, response) in completed.zip(&snapshot.responses) {
             super::results::validate_stored_response(&snapshot, job, response, v1.as_ref())?;
         }
         super::results::assess(&mut snapshot);
