@@ -1,10 +1,10 @@
-//! Owns the recorder actor, per-camera supervisors, and each FFmpeg attempt's cleanup.
-//! These layers share stop and fault ownership, so they remain one state machine.
+//! Recorder commands, synchronized startup and FFmpeg child ownership.
+mod supervisor;
+use supervisor::CameraSupervisor;
 
 use std::{
     collections::HashSet,
-    fs::{self, OpenOptions},
-    io::Write,
+    fs,
     path::{Path, PathBuf},
     process::{ChildStderr, ExitStatus},
     sync::{
@@ -107,16 +107,44 @@ pub struct RecorderRuntime {
 }
 
 struct RecorderSet {
-    stop: Arc<AtomicBool>,
-    shutdown: Arc<AtomicBool>,
-    startup: Arc<Mutex<StartupState>>,
-    fault_emitted: Arc<AtomicBool>,
-    events: UnboundedSender<RecorderEvent>,
-    supervisors: Vec<CameraSupervisor>,
+    signals: Arc<RecorderSignals>,
+    supervisors: Vec<JoinHandle<Result<Vec<RecordingSegment>>>>,
 }
 
-struct CameraSupervisor {
-    thread: JoinHandle<Result<Vec<RecordingSegment>>>,
+/// One recording shares Stop, the startup decision and the first fault across cameras.
+/// The runtime shutdown flag also reaches recordings that are still starting.
+struct RecorderSignals {
+    stop: AtomicBool,
+    shutdown: Arc<AtomicBool>,
+    startup: Mutex<StartupState>,
+    fault_emitted: AtomicBool,
+    events: UnboundedSender<RecorderEvent>,
+}
+
+impl RecorderSignals {
+    fn new(shutdown: Arc<AtomicBool>, events: UnboundedSender<RecorderEvent>) -> Self {
+        Self {
+            stop: AtomicBool::new(false),
+            shutdown,
+            startup: Mutex::new(StartupState::Pending),
+            fault_emitted: AtomicBool::new(false),
+            events,
+        }
+    }
+
+    fn cancelled(&self) -> bool {
+        self.stop.load(Ordering::Relaxed) || self.shutdown.load(Ordering::Relaxed)
+    }
+
+    fn emit_fault_once(&self, camera_id: Option<u32>, error: &Error) {
+        if !self.fault_emitted.swap(true, Ordering::Relaxed) {
+            tracing::error!(camera_id, "fatal recorder supervision failure");
+            let _ = self.events.send(RecorderEvent::Faulted {
+                camera_id,
+                message: error.to_string(),
+            });
+        }
+    }
 }
 
 enum StartupEvent {
@@ -374,50 +402,29 @@ fn start_recorder_set(
     let deadline = Instant::now()
         .checked_add(settings.io_timeout)
         .ok_or(Error::InvalidRecorderTimeout)?;
-    let stop = Arc::new(AtomicBool::new(false));
-    let startup = Arc::new(Mutex::new(StartupState::Pending));
-    let fault_emitted = Arc::new(AtomicBool::new(false));
     let (startup_sender, startup_events) = mpsc::channel();
     let mut recorders = RecorderSet {
-        stop,
-        shutdown: Arc::clone(&shutdown),
-        startup,
-        fault_emitted,
-        events,
+        signals: Arc::new(RecorderSignals::new(shutdown, events)),
         supervisors: Vec::with_capacity(cameras.len()),
     };
 
     for camera in cameras {
         let camera_id = camera.id;
-        let camera_directory = recordings_root.join(format!("camera-{camera_id}"));
-        let ffmpeg = ffmpeg.to_path_buf();
-        let ffprobe = ffprobe.to_path_buf();
-        let startup_sender = startup_sender.clone();
-        let stop = Arc::clone(&recorders.stop);
-        let startup = Arc::clone(&recorders.startup);
-        let fault_emitted = Arc::clone(&recorders.fault_emitted);
-        let events = recorders.events.clone();
-        let thread_shutdown = Arc::clone(&shutdown);
+        let supervisor = CameraSupervisor {
+            camera,
+            directory: recordings_root.join(format!("camera-{camera_id}")),
+            settings,
+            ffmpeg: ffmpeg.to_owned(),
+            ffprobe: ffprobe.to_owned(),
+            deadline,
+            signals: Arc::clone(&recorders.signals),
+            startup_events: startup_sender.clone(),
+        };
         let thread = thread::Builder::new()
             .name(format!("recorder-camera-{camera_id}"))
-            .spawn(move || {
-                supervise_camera(
-                    settings,
-                    ffmpeg,
-                    ffprobe,
-                    camera,
-                    camera_directory,
-                    deadline,
-                    stop,
-                    thread_shutdown,
-                    startup,
-                    fault_emitted,
-                    startup_sender,
-                    events,
-                )
-            });
+            .spawn(move || supervisor.run());
         match thread {
-            Ok(thread) => recorders.supervisors.push(CameraSupervisor { thread }),
+            Ok(thread) => recorders.supervisors.push(thread),
             Err(error) => {
                 return Err(cleanup_failed_start(recorders, Error::Io(error)));
             }
@@ -427,7 +434,7 @@ fn start_recorder_set(
 
     let mut ready = HashSet::with_capacity(recorders.supervisors.len());
     while ready.len() < recorders.supervisors.len() {
-        if shutdown.load(Ordering::Relaxed) {
+        if recorders.signals.shutdown.load(Ordering::Relaxed) {
             return Err(cleanup_failed_start(recorders, Error::Shutdown));
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
@@ -441,14 +448,8 @@ fn start_recorder_set(
             Ok(StartupEvent::Ready { camera_id }) => {
                 ready.insert(camera_id);
             }
-            Ok(StartupEvent::Failed) => {
-                return Err(cleanup_failed_start(
-                    recorders,
-                    Error::RecorderStartupFailed,
-                ));
-            }
             Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => {
+            Ok(StartupEvent::Failed) | Err(RecvTimeoutError::Disconnected) => {
                 return Err(cleanup_failed_start(
                     recorders,
                     Error::RecorderStartupFailed,
@@ -477,7 +478,7 @@ fn cleanup_failed_start(recorders: RecorderSet, error: Error) -> Error {
 
 impl RecorderSet {
     fn publish_start(&self, reply: oneshot::Sender<Result<()>>) -> StartupPublication {
-        let mut startup = startup_guard(&self.startup);
+        let mut startup = startup_guard(&self.signals.startup);
         match *startup {
             StartupState::Pending => {
                 if reply.send(Ok(())).is_ok() {
@@ -495,33 +496,27 @@ impl RecorderSet {
     }
 
     fn fail_startup(&self) {
-        let mut startup = startup_guard(&self.startup);
+        let mut startup = startup_guard(&self.signals.startup);
         if *startup == StartupState::Pending {
             *startup = StartupState::Failed;
         }
     }
 
     fn cancel_startup(&self) {
-        let mut startup = startup_guard(&self.startup);
+        let mut startup = startup_guard(&self.signals.startup);
         if *startup == StartupState::Pending {
             *startup = StartupState::Cancelled;
         }
     }
 
-    fn stop(self) -> Result<Vec<RecordingSegment>> {
-        self.finish(None)
-    }
-
     fn finish_failed_start(self, initial_error: Error) -> Error {
-        self.stop.store(true, Ordering::Relaxed);
+        self.signals.stop.store(true, Ordering::Relaxed);
         let mut cleanup_failed = false;
         for supervisor in self.supervisors {
-            match supervisor.thread.join() {
-                Ok(Ok(_)) => {}
-                Ok(Err(error)) if !matches!(error, Error::RecorderCleanupFailed { .. }) => {}
-                Ok(Err(Error::Shutdown)) if matches!(&initial_error, Error::Shutdown) => {}
-                Ok(Err(_)) | Err(_) => cleanup_failed = true,
-            }
+            cleanup_failed |= matches!(
+                supervisor.join(),
+                Ok(Err(Error::RecorderCleanupFailed { .. })) | Err(_)
+            );
         }
         if cleanup_failed {
             Error::RecorderStartupCleanupFailed
@@ -530,25 +525,29 @@ impl RecorderSet {
         }
     }
 
-    fn finish(self, mut first_error: Option<Error>) -> Result<Vec<RecordingSegment>> {
+    fn stop(self) -> Result<Vec<RecordingSegment>> {
         // One shared signal reaches every supervisor before the first blocking join.
-        self.stop.store(true, Ordering::Relaxed);
+        self.signals.stop.store(true, Ordering::Relaxed);
         tracing::info!(camera_count = self.supervisors.len(), "stopping recorders");
 
+        let mut first_error = None;
         let mut segments = Vec::new();
         for supervisor in self.supervisors {
-            match supervisor.thread.join() {
+            match supervisor.join() {
                 Ok(Ok(mut camera_segments)) => segments.append(&mut camera_segments),
                 Ok(Err(error)) => record_first_error(&mut first_error, error),
                 Err(_) => record_first_error(&mut first_error, Error::RecorderThread),
             }
         }
-        if self.shutdown.load(Ordering::Relaxed) {
+        if self.signals.shutdown.load(Ordering::Relaxed) {
             record_first_error(&mut first_error, Error::Shutdown);
+        } else if segments.is_empty() && startup_is_published(&self.signals.startup) {
+            // Gaps in individual cameras are allowed, but Stop must not publish an empty session.
+            record_first_error(&mut first_error, Error::NoValidSegments);
         }
         if let Some(error) = first_error {
-            if startup_is_published(&self.startup) && !matches!(error, Error::Shutdown) {
-                emit_fault_once(&self.fault_emitted, &self.events, None, error.to_string());
+            if startup_is_published(&self.signals.startup) && !matches!(error, Error::Shutdown) {
+                self.signals.emit_fault_once(None, &error);
             }
             return Err(error);
         }
@@ -565,255 +564,6 @@ fn startup_guard(startup: &Mutex<StartupState>) -> MutexGuard<'_, StartupState> 
 
 fn startup_is_published(startup: &Mutex<StartupState>) -> bool {
     *startup_guard(startup) == StartupState::Published
-}
-
-fn failure_is_post_start(
-    startup: &Mutex<StartupState>,
-    startup_events: &Sender<StartupEvent>,
-) -> bool {
-    let mut state = startup_guard(startup);
-    match *state {
-        StartupState::Pending => {
-            *state = StartupState::Failed;
-            drop(state);
-            let _ = startup_events.send(StartupEvent::Failed);
-            false
-        }
-        StartupState::Published => true,
-        StartupState::Failed | StartupState::Cancelled => false,
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn supervise_camera(
-    settings: RecorderSettings,
-    ffmpeg: PathBuf,
-    ffprobe: PathBuf,
-    camera: RecordingCamera,
-    camera_directory: PathBuf,
-    deadline: Instant,
-    stop: Arc<AtomicBool>,
-    shutdown: Arc<AtomicBool>,
-    startup_state: Arc<Mutex<StartupState>>,
-    fault_emitted: Arc<AtomicBool>,
-    startup_events: Sender<StartupEvent>,
-    events: UnboundedSender<RecorderEvent>,
-) -> Result<Vec<RecordingSegment>> {
-    if send_status(&events, camera.id, RecorderStatus::Starting, None).is_err() {
-        failure_is_post_start(&startup_state, &startup_events);
-        return Err(Error::RecorderEventReceiverClosed);
-    }
-
-    let mut initial_attempt = true;
-    let mut segments: Vec<RecordingSegment> = Vec::new();
-    loop {
-        if cancellation_requested(&stop, &shutdown) {
-            break;
-        }
-        let attempt_id = uuid::Uuid::new_v4();
-        let partial_path = camera_directory.join(format!(".attempt-{attempt_id}.partial.mkv"));
-        tracing::info!(camera_id = camera.id, %attempt_id, "spawning recorder attempt");
-        if !initial_attempt && cancellation_requested(&stop, &shutdown) {
-            break;
-        }
-        let result = run_attempt_with_ready(
-            AttemptConfig {
-                ffmpeg: &ffmpeg,
-                rtsp_url: &camera.rtsp_url,
-                partial_path: &partial_path,
-                io_timeout: settings.io_timeout,
-                stop_timeout: settings.stop_timeout,
-            },
-            &stop,
-            &shutdown,
-            initial_attempt.then_some(deadline),
-            |_| {
-                send_status(&events, camera.id, RecorderStatus::Recording, None)?;
-                if initial_attempt {
-                    startup_events
-                        .send(StartupEvent::Ready {
-                            camera_id: camera.id,
-                        })
-                        .map_err(|_| Error::RecorderCommandClosed)?;
-                }
-                tracing::info!(camera_id = camera.id, %attempt_id, "recorder attempt ready");
-                Ok(())
-            },
-            || {
-                failure_is_post_start(&startup_state, &startup_events);
-            },
-            utc_now_ms,
-        );
-
-        let result = match result {
-            Ok(result) => result,
-            Err(error) => {
-                if failure_is_post_start(&startup_state, &startup_events) {
-                    emit_fault_once(&fault_emitted, &events, Some(camera.id), error.to_string());
-                }
-                return Err(error);
-            }
-        };
-
-        if initial_attempt {
-            if result.stopped && !startup_is_published(&startup_state) {
-                return Ok(segments);
-            }
-            if !result.stopped && !failure_is_post_start(&startup_state, &startup_events) {
-                return Err(Error::RecorderStartupFailed);
-            }
-        }
-        if !startup_is_published(&startup_state) {
-            return Ok(segments);
-        }
-        if shutdown.load(Ordering::Relaxed) {
-            return Ok(segments);
-        }
-
-        match finalize_attempt(
-            camera.id,
-            &partial_path,
-            &ffprobe,
-            settings.io_timeout,
-            &shutdown,
-            result.media_zero_utc_ms,
-            segments.last().map(|segment| segment.end_utc_ms),
-        ) {
-            Ok(Some(segment)) => {
-                tracing::info!(
-                    camera_id = camera.id,
-                    %attempt_id,
-                    path = %segment.path.display(),
-                    "finalized recorder attempt"
-                );
-                segments.push(segment);
-            }
-            Ok(None) => {}
-            Err(Error::Shutdown) if shutdown.load(Ordering::Relaxed) => return Ok(segments),
-            Err(error) => {
-                emit_fault_once(&fault_emitted, &events, Some(camera.id), error.to_string());
-                return Err(error);
-            }
-        }
-
-        if result.stopped {
-            tracing::info!(camera_id = camera.id, "recorder stopped");
-            if let Err(error) = send_status(&events, camera.id, RecorderStatus::Stopped, None) {
-                emit_fault_once(&fault_emitted, &events, Some(camera.id), error.to_string());
-                return Err(error);
-            }
-            return Ok(segments);
-        }
-
-        tracing::info!(camera_id = camera.id, %attempt_id, "recorder attempt exited");
-        if let Err(error) = send_status(
-            &events,
-            camera.id,
-            RecorderStatus::Reconnecting,
-            Some("recording interrupted; retrying".into()),
-        ) {
-            emit_fault_once(&fault_emitted, &events, Some(camera.id), error.to_string());
-            return Err(error);
-        }
-        tracing::info!(camera_id = camera.id, "waiting to reconnect recorder");
-        if wait_interruptibly(settings.retry_delay, &stop, &shutdown)?
-            || cancellation_requested(&stop, &shutdown)
-        {
-            break;
-        }
-        let storage_result = probe_storage(&camera_directory);
-        if let Err(error) = storage_result {
-            tracing::warn!(camera_id = camera.id, "recorder storage probe failed");
-            emit_fault_once(&fault_emitted, &events, Some(camera.id), error.to_string());
-            return Err(error);
-        }
-        if cancellation_requested(&stop, &shutdown) {
-            break;
-        }
-        initial_attempt = false;
-    }
-
-    if startup_is_published(&startup_state) && !shutdown.load(Ordering::Relaxed) {
-        send_status(&events, camera.id, RecorderStatus::Stopped, None)?;
-    }
-    Ok(segments)
-}
-
-fn cancellation_requested(stop: &AtomicBool, shutdown: &AtomicBool) -> bool {
-    stop.load(Ordering::Relaxed) || shutdown.load(Ordering::Relaxed)
-}
-
-fn wait_interruptibly(
-    duration: Duration,
-    stop: &AtomicBool,
-    shutdown: &AtomicBool,
-) -> Result<bool> {
-    let deadline = Instant::now()
-        .checked_add(duration)
-        .ok_or(Error::InvalidRecorderTimeout)?;
-    loop {
-        if stop.load(Ordering::Relaxed) || shutdown.load(Ordering::Relaxed) {
-            return Ok(true);
-        }
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return Ok(false);
-        }
-        thread::sleep(CHILD_POLL_INTERVAL.min(remaining));
-    }
-}
-
-fn probe_storage(directory: &Path) -> Result<()> {
-    let path = directory.join(format!(".storage-probe-{}", uuid::Uuid::new_v4()));
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path)?;
-    let mut first_error = None;
-    if let Err(error) = file.write_all(&[0]) {
-        first_error = Some(Error::Io(error));
-    }
-    if let Err(error) = file.sync_all() {
-        record_first_error(&mut first_error, Error::Io(error));
-    }
-    drop(file);
-    if let Err(error) = fs::remove_file(path) {
-        record_first_error(&mut first_error, Error::Io(error));
-    }
-    match first_error {
-        Some(error) => Err(error),
-        None => Ok(()),
-    }
-}
-
-fn send_status(
-    events: &UnboundedSender<RecorderEvent>,
-    camera_id: u32,
-    status: RecorderStatus,
-    message: Option<String>,
-) -> Result<()> {
-    events
-        .send(RecorderEvent::Status {
-            camera_id,
-            status,
-            message,
-        })
-        .map_err(|_| Error::RecorderEventReceiverClosed)
-}
-
-fn emit_fault_once(
-    emitted: &AtomicBool,
-    events: &UnboundedSender<RecorderEvent>,
-    camera_id: Option<u32>,
-    message: String,
-) {
-    if emitted
-        .compare_exchange(false, true, Ordering::Relaxed, Ordering::Relaxed)
-        .is_ok()
-    {
-        tracing::error!(camera_id, "fatal recorder supervision failure");
-        let _ = events.send(RecorderEvent::Faulted { camera_id, message });
-    }
 }
 
 fn utc_now_ms() -> Result<i64> {

@@ -5,7 +5,7 @@ use std::{
     os::unix::fs::{PermissionsExt, symlink},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
@@ -20,9 +20,9 @@ use crate::recording::process::{blocking_process_test_guard, process_exists, pro
 use crate::recording::{Error, RecordingSegment};
 
 use super::{
-    AttemptConfig, AttemptEvent, AttemptResult, CameraSupervisor, RecorderEvent, RecorderSet,
-    RecorderSettings, RecorderStatus, RecordingCamera, StartupState, cleanup_failed_start,
-    finalize_attempt, parse_progress_ms, run_attempt_with_clock, spawn_with_executables,
+    AttemptConfig, AttemptEvent, AttemptResult, RecorderEvent, RecorderSet, RecorderSettings,
+    RecorderSignals, RecorderStatus, RecordingCamera, cleanup_failed_start, finalize_attempt,
+    parse_progress_ms, run_attempt_with_clock, spawn_with_executables,
 };
 
 const PROGRESS_ONE_SECOND: &str = "[info] frame=    1 fps=1.0 q=-1.0 size=       1kB time=00:00:01.000 bitrate=   8.0kbits/s speed=1x";
@@ -516,7 +516,7 @@ async fn start_waits_for_every_camera() {
     let _process_test = process_test_guard().await;
     let directory = tempfile::tempdir().unwrap();
     let ffmpeg = startup_ffmpeg(&directory, "startup-all");
-    let ffprobe = preflight_executable(&directory, "startup-all-probe", 0);
+    let ffprobe = valid_runtime_ffprobe(&directory, "startup-all-probe");
     let (runtime, handle, mut events) =
         spawn_with_executables(recorder_settings(), ffmpeg.clone(), ffprobe).unwrap();
     let root = valid_recordings_root(&directory, &[1, 2]);
@@ -559,6 +559,15 @@ async fn start_waits_for_every_camera() {
 
 #[tokio::test]
 async fn one_startup_failure_stops_and_reaps_ready_cameras() {
+    assert_startup_rollback("ready", "fail", "fail").await;
+}
+
+#[tokio::test]
+async fn a_ready_camera_exiting_while_another_is_starting_still_rolls_back() {
+    assert_startup_rollback("ready-fail", "slow", "ready-fail-exit").await;
+}
+
+async fn assert_startup_rollback(first: &str, second: &str, trigger: &str) {
     let _process_test = process_test_guard().await;
     let directory = tempfile::tempdir().unwrap();
     let ffmpeg = startup_ffmpeg(&directory, "startup-rollback");
@@ -566,35 +575,28 @@ async fn one_startup_failure_stops_and_reaps_ready_cameras() {
     let (runtime, handle, mut events) =
         spawn_with_executables(recorder_settings(), ffmpeg.clone(), ffprobe).unwrap();
     let root = valid_recordings_root(&directory, &[1, 2]);
-    let start_handle = handle.clone();
-    let start = tokio::spawn(async move {
-        start_handle
-            .start(
-                vec![
-                    RecordingCamera {
-                        id: 1,
-                        rtsp_url: "rtsp://camera.invalid/ready".into(),
-                    },
-                    RecordingCamera {
-                        id: 2,
-                        rtsp_url: "rtsp://camera.invalid/fail".into(),
-                    },
-                ],
-                root,
-            )
-            .await
-    });
+    let cameras = vec![
+        RecordingCamera {
+            id: 1,
+            rtsp_url: format!("rtsp://camera.invalid/{first}"),
+        },
+        RecordingCamera {
+            id: 2,
+            rtsp_url: format!("rtsp://camera.invalid/{second}"),
+        },
+    ];
+    let start = tokio::spawn(async move { handle.start(cameras, root).await });
     tokio::task::yield_now().await;
 
     wait_for_status(&mut events, 1, RecorderStatus::Recording);
-    wait_for_file(&scenario_marker(&ffmpeg, "fail", "pid"));
-    fs::write(marker_path(&ffmpeg, "fail"), []).unwrap();
+    wait_for_file(&scenario_marker(&ffmpeg, second, "pid"));
+    fs::write(marker_path(&ffmpeg, trigger), []).unwrap();
 
     assert!(matches!(
         start.await.unwrap(),
         Err(Error::RecorderStartupFailed)
     ));
-    for scenario in ["ready", "fail"] {
+    for scenario in [first, second] {
         let pid = fs::read_to_string(scenario_marker(&ffmpeg, scenario, "pid")).unwrap();
         assert!(!process_exists(&pid), "startup process {pid:?} leaked");
     }
@@ -610,22 +612,14 @@ fn startup_cleanup_failure_is_reported_distinctly() {
     let shutdown = Arc::new(AtomicBool::new(false));
     let (events, _receiver) = tokio::sync::mpsc::unbounded_channel();
     let recorders = RecorderSet {
-        stop: Arc::new(AtomicBool::new(false)),
-        shutdown,
-        startup: Arc::new(Mutex::new(StartupState::Pending)),
-        fault_emitted: Arc::new(AtomicBool::new(false)),
-        events,
+        signals: Arc::new(RecorderSignals::new(shutdown, events)),
         supervisors: vec![
-            CameraSupervisor {
-                thread: thread::spawn(|| {
-                    Err(Error::RecorderCleanupFailed {
-                        source: Box::new(Error::FfmpegQuit),
-                    })
-                }),
-            },
-            CameraSupervisor {
-                thread: thread::spawn(|| Err(Error::RecorderStartupFailed)),
-            },
+            thread::spawn(|| {
+                Err(Error::RecorderCleanupFailed {
+                    source: Box::new(Error::FfmpegQuit),
+                })
+            }),
+            thread::spawn(|| Err(Error::RecorderStartupFailed)),
         ],
     };
 
@@ -668,11 +662,81 @@ async fn failure_after_successful_start_reply_is_faulted() {
 }
 
 #[tokio::test]
+async fn failures_in_both_cameras_and_stop_emit_one_session_fault() {
+    let _process_test = process_test_guard().await;
+    let directory = tempfile::tempdir().unwrap();
+    let ffmpeg = startup_ffmpeg(&directory, "two-faults");
+    let ffprobe = runtime_ffprobe(&directory, "broken-probe", "printf '{'");
+    let (runtime, handle, mut events) =
+        spawn_with_executables(recorder_settings(), ffmpeg, ffprobe).unwrap();
+    let root = valid_recordings_root(&directory, &[1, 2]);
+    let cameras = (1..=2)
+        .map(|id| RecordingCamera {
+            id,
+            rtsp_url: format!("rtsp://camera.invalid/ready-{id}"),
+        })
+        .collect();
+    handle.start(cameras, root).await.unwrap();
+
+    assert!(matches!(handle.stop().await, Err(Error::ProbeJson(_))));
+    runtime.shutdown().unwrap();
+    let mut faults = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        if let RecorderEvent::Faulted { camera_id, .. } = event {
+            faults.push(camera_id);
+        }
+    }
+    assert!(matches!(faults.as_slice(), [Some(1 | 2)]), "{faults:?}");
+}
+
+#[tokio::test]
+async fn stop_requires_at_least_one_usable_camera() {
+    let _process_test = process_test_guard().await;
+    let directory = tempfile::tempdir().unwrap();
+    let ffmpeg = startup_ffmpeg(&directory, "unusable-recording");
+    let ffprobe = runtime_ffprobe(
+        &directory,
+        "reject-first",
+        r#"
+        case "$9" in
+            */camera-1/*) exit 23 ;;
+            *) cat "$0.stdout" ;;
+        esac"#,
+    );
+    let (runtime, handle, _events) =
+        spawn_with_executables(recorder_settings(), ffmpeg, ffprobe).unwrap();
+    for cameras in [&[1][..], &[1, 2]] {
+        let session = tempfile::tempdir().unwrap();
+        let root = valid_recordings_root(&session, cameras);
+        let inputs = cameras
+            .iter()
+            .map(|&id| RecordingCamera {
+                id,
+                rtsp_url: "rtsp://camera.invalid/ready".into(),
+            })
+            .collect();
+        handle.start(inputs, root).await.unwrap();
+        let stopped = handle.stop().await;
+        if cameras.len() == 1 {
+            assert!(
+                matches!(stopped, Err(Error::NoValidSegments)),
+                "{stopped:?}"
+            );
+        } else {
+            let segments = stopped.unwrap();
+            assert_eq!(segments.len(), 1);
+            assert_eq!(segments[0].camera_id, 2);
+        }
+    }
+    runtime.shutdown().unwrap();
+}
+
+#[tokio::test]
 async fn duplicate_start_and_stop_commands_are_rejected() {
     let _process_test = process_test_guard().await;
     let directory = tempfile::tempdir().unwrap();
     let ffmpeg = startup_ffmpeg(&directory, "startup-duplicates");
-    let ffprobe = preflight_executable(&directory, "startup-duplicates-probe", 0);
+    let ffprobe = valid_runtime_ffprobe(&directory, "startup-duplicates-probe");
     let (runtime, handle, _events) =
         spawn_with_executables(recorder_settings(), ffmpeg, ffprobe).unwrap();
     let root = valid_recordings_root(&directory, &[1]);

@@ -24,6 +24,9 @@ pub enum Error {
     #[error("FFprobe rejected recording media")]
     InvalidMedia,
 
+    #[error("no camera produced a usable recording segment")]
+    NoValidSegments,
+
     #[error("recording media has an invalid duration")]
     InvalidMediaDuration,
 

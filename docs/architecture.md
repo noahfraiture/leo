@@ -185,6 +185,8 @@ Operator Stop first attempts the durable end event and always commands recorder 
 - valid media is atomically renamed to `<segment-start-UTC-ms>.mkv` without overwrite;
 - empty attempts are removed and invalid nonempty attempts remain for diagnosis.
 
+At least one camera must produce a valid segment. Gaps on individual cameras are allowed. If all attempts are empty or invalid, Stop reports a recording fault and preserves the incomplete directory without a completion marker.
+
 After recorder Stop, probing, and promotion succeed, the workflow returns to Idle even if the end event or completion marker failed. Such failures produce a metadata warning and keep the incomplete folder discoverable, allowing the next session. Discovery failure retains existing rows, and its error remains visible alongside any metadata warning. Stop admission invalidates older catalogue reads and reserves discovery until finalization applies its own result. Only a valid ended log plus a durable completion marker makes a session eligible for analysis. Recorder cleanup or media-finalization failures still leave the session Faulted.
 
 ## Portable Session Storage
