@@ -21,9 +21,9 @@ pub fn CameraGrid(count: usize, children: Element) -> Element {
     });
 
     rsx! {
-        // The outer box stays the same size when the cards inside it wrap.
+        // Keep a caption reachable even when a wrapped preview warning fills a short window.
         div {
-            class: "min-h-0 flex-1 min-[851px]:overflow-y-auto",
+            class: "min-h-24 flex-1 min-[851px]:overflow-y-auto",
             onresize: move |event| {
                 if let Ok(size) = event.get_content_box_size() {
                     bounds.set(Some((size.width as usize, size.height as usize)));

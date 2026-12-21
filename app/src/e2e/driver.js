@@ -334,6 +334,20 @@ const recordWithoutPreview = async () => {
         }),
         "preview failure guidance",
     );
+    // A short monitor must still let the operator scroll to a camera below the warning.
+    const body = document.getElementById("body");
+    const camera = document.querySelector('button[aria-label="Select Salon 2"]');
+    body.style.flex = "0 0 200px";
+    try {
+        camera.scrollIntoView({block: "center", behavior: "instant"});
+        const bounds = camera.getBoundingClientRect();
+        if (document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2) !== camera) {
+            throw new Error("The preview warning made the camera card unreachable in a short window");
+        }
+    } finally {
+        body.style.removeProperty("flex");
+        body.scrollTop = 0;
+    }
     await startSession();
     (await waitFor(() => button("Exclude from analysis"), "participation control")).click();
     await sleep(2000);
