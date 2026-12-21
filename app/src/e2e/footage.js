@@ -38,12 +38,8 @@ async function checkSynchronizedFootage() {
     if (hasNativeMouse) {
         // A DOM click skips the real press and release on a label that is updating during playback.
         master.addEventListener("click", event => { clicked = event.isTrusted; }, {once: true});
-        const bounds = master.getBoundingClientRect();
-        dioxus.send("click-playback-control");
-        dioxus.send([bounds.left + bounds.width / 2, bounds.top + bounds.height / 2]);
-    } else {
-        master.click();
     }
+    clickCenter(master);
     await waitFor(() => clicked && action() === "Play" && videos.every(video => video.paused)
         && aligned(slider.valueAsNumber, 120), "both angles paused by the shared button", 2500);
     const heldTime = slider.valueAsNumber, heldClock = clock.value;

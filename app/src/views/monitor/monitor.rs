@@ -68,7 +68,6 @@ fn CameraCard(
     feed: Option<PreviewFeed>,
 ) -> Element {
     let mut operator = use_context::<Signal<OperatorState>>();
-    let selection = if selected { "Selected" } else { "Select" };
     let participation = if participating {
         "Included"
     } else {
@@ -82,27 +81,24 @@ fn CameraCard(
     };
     rsx! {
         article {
-            class: "panel overflow-hidden p-0",
-            class: if selected { "border-primary" },
+            class: "panel group relative overflow-hidden p-0",
+            class: if selected { "border-primary bg-primary/10" } else { "hover:border-primary/70 hover:bg-primary/5" },
             aria_labelledby: "monitor-camera-{id}",
             if let Some(feed) = feed {
                 CameraFeed { feed }
             }
             div { class: "grid gap-2 p-3",
-                div { class: "flex flex-wrap items-center justify-between gap-2",
+                div { class: "flex items-center justify-between gap-2",
                     h2 { id: "monitor-camera-{id}", class: "min-w-0 break-words", "{name}" }
-                    button {
-                        class: if selected { "btn btn-primary btn-xs" } else { "btn btn-outline btn-xs" },
-                        r#type: "button",
-                        aria_label: "{selection} {name}",
-                        aria_pressed: selected,
-                        onclick: move |_| {
-                            let mut state = operator.write();
-                            if let Err(error) = state.select_camera(id) {
-                                state.set_transient_message(Some(error.to_string()));
-                            }
-                        },
-                        "{selection}"
+                    span {
+                        class: "flex w-22 shrink-0 items-center justify-end gap-1.5 text-sm font-semibold text-primary",
+                        aria_hidden: "true",
+                        if selected {
+                            span { class: "grid size-5 place-items-center rounded-full bg-primary text-xs text-primary-content", "✓" }
+                            "Selected"
+                        } else {
+                            span { class: "invisible group-hover:visible group-focus-within:visible", "Select" }
+                        }
                     }
                 }
                 div { class: "flex flex-wrap items-center gap-2 text-sm",
@@ -113,6 +109,19 @@ fn CameraCard(
                         if participating { "Included in analysis" } else { "Excluded from analysis" }
                     }
                 }
+            }
+            // A single native button covers both the preview and caption without hiding their semantics.
+            button {
+                class: "absolute inset-0 h-full w-full cursor-pointer rounded-box -outline-offset-5! aria-pressed:inset-ring-2 aria-pressed:inset-ring-primary",
+                r#type: "button",
+                aria_label: "Select {name}",
+                aria_pressed: selected,
+                onclick: move |_| {
+                    let mut state = operator.write();
+                    if let Err(error) = state.select_camera(id) {
+                        state.set_transient_message(Some(error.to_string()));
+                    }
+                },
             }
         }
     }

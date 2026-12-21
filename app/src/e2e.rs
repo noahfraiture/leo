@@ -103,7 +103,7 @@ pub fn DesktopE2eDriver() -> Element {
                 Err(error) => format!("error: desktop E2E driver failed to start: {error}"),
             };
             #[cfg(target_os = "macos")]
-            if result == "click-playback-control" && scenario == COMPLETE_ANALYSIS_SCENARIO {
+            while result == "click-at" && scenario == COMPLETE_ANALYSIS_SCENARIO {
                 result = match driver.recv::<[f64; 2]>().await {
                     Ok(point) => match mouse::click(&desktop, point).await {
                         Ok(()) => driver
@@ -112,7 +112,7 @@ pub fn DesktopE2eDriver() -> Element {
                             .unwrap_or_else(|e| format!("error: {e}")),
                         Err(error) => format!("error: {error}"),
                     },
-                    Err(error) => format!("error: no location for the playback control: {error}"),
+                    Err(error) => format!("error: no location for the click: {error}"),
                 };
             }
             if result == "inject-metadata-failure" && scenario == RECORD_WITHOUT_PREVIEW_SCENARIO {

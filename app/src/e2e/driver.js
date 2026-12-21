@@ -23,6 +23,19 @@ const enabled = (id) => {
     return element && !element.disabled ? element : null;
 };
 
+// Exercise the hit target at the given location, including any overlay above it.
+const clickCenter = (element) => {
+    element.scrollIntoView({block: "center"});
+    const bounds = element.getBoundingClientRect();
+    const point = [bounds.left + bounds.width / 2, bounds.top + bounds.height / 2];
+    if (hasNativeMouse) {
+        dioxus.send("click-at");
+        dioxus.send(point);
+    } else {
+        document.elementFromPoint(...point).click();
+    }
+};
+
 const input = async (element, value) => {
     const setter = Object.getOwnPropertyDescriptor(
         Object.getPrototypeOf(element),
@@ -246,7 +259,18 @@ const completeAnalysis = async () => {
     if (publicPreview.status !== 401) {
         throw new Error(`Unauthenticated preview request was not rejected: ${publicPreview.status}`);
     }
+
+    const first = document.getElementById("camera-0-video");
+    const second = document.getElementById("camera-1-video");
+    const zoomOnSecond = () => document.querySelector('button[aria-label="Zoom in on Salon 2"]');
+    clickCenter(second);
+    await waitFor(zoomOnSecond, "selecting Salon 2 through its live video", 3000);
     await startSession();
+    if (!zoomOnSecond()) throw new Error("Starting a session lost the selected camera");
+    clickCenter(first.closest("article").querySelector("h2"));
+    await waitFor(() => document.querySelector('button[aria-label="Zoom in on Salon 1"]'),
+        "selecting Salon 1 through its caption while recording", 3000);
+    if (!first.isConnected || !second.isConnected) throw new Error("Camera selection remounted a preview");
     await sleep(4000);
     await openRecordings();
     await refreshRecordings();
