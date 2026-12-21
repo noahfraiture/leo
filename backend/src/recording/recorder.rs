@@ -20,7 +20,6 @@ use ffmpeg_sidecar::{
     child::FfmpegChild,
     command::FfmpegCommand,
     event::{FfmpegEvent, FfmpegProgress},
-    ffmpeg_time_duration::FfmpegTimeDuration,
     log_parser::FfmpegLogParser,
     paths::ffmpeg_path,
 };
@@ -1117,12 +1116,15 @@ fn handle_progress(
     media_zero_utc_ms: &mut Option<i64>,
     first_error: &mut Option<Error>,
 ) {
-    let Some(progress_time) = parse_progress_time(&progress.time) else {
+    // FFmpeg can report time=N/A before the first output frame.
+    if progress.frame == 0 {
+        return;
+    }
+    let Some(progress_ms) = parse_progress_ms(&progress.time) else {
         record_first_error(first_error, Error::InvalidFfmpegProgress);
         return;
     };
     if media_zero_utc_ms.is_some()
-        || progress.frame == 0
         || !fs::symlink_metadata(partial_path)
             .is_ok_and(|metadata| metadata.file_type().is_file() && metadata.len() > 0)
     {
@@ -1136,9 +1138,7 @@ fn handle_progress(
             return;
         }
     };
-    let Some(frozen_media_zero) =
-        observed_utc_ms.checked_sub(progress_time.as_micros().div_euclid(1_000))
-    else {
+    let Some(frozen_media_zero) = observed_utc_ms.checked_sub(progress_ms) else {
         record_first_error(first_error, Error::TimestampOverflow);
         return;
     };
@@ -1153,38 +1153,33 @@ fn handle_progress(
     *media_zero_utc_ms = Some(frozen_media_zero);
 }
 
-fn parse_progress_time(value: &str) -> Option<FfmpegTimeDuration> {
+fn parse_progress_ms(value: &str) -> Option<i64> {
     let value = value.trim();
-    let (numeric, unit_microseconds) = if let Some(value) = value.strip_suffix("us") {
-        (value, 1.0)
+    let (numeric, units_per_second) = if let Some(value) = value.strip_suffix("us") {
+        (value, 1_000_000.0)
     } else if let Some(value) = value.strip_suffix("ms") {
         (value, 1_000.0)
     } else {
-        (value, 1_000_000.0)
+        (value, 1.0)
     };
-    let components = numeric.split(':').collect::<Vec<_>>();
-    if components.is_empty()
-        || components.len() > 3
-        || unit_microseconds != 1_000_000.0 && components.len() != 1
-    {
+    if units_per_second != 1.0 && numeric.contains(':') {
         return None;
     }
-    let mut seconds = 0.0;
-    let mut multiplier = 1.0;
-    for component in components.into_iter().rev() {
+    let mut total = 0.0;
+    for (index, component) in numeric.split(':').enumerate() {
         let component = component.trim();
         let parsed = component.parse::<f64>().ok()?;
-        if component.starts_with('-') || !parsed.is_finite() || parsed < 0.0 {
+        if index >= 3 || component.starts_with('-') || !parsed.is_finite() {
             return None;
         }
-        seconds += parsed * multiplier;
-        multiplier *= 60.0;
+        total = total * 60.0 + parsed;
     }
-    let microseconds = seconds * unit_microseconds;
-    if !microseconds.is_finite() || microseconds < 0.0 || microseconds >= i64::MAX as f64 {
+    // Round to nanoseconds before truncating to milliseconds. 2.01 s can otherwise lose 1 ms.
+    let elapsed = Duration::try_from_secs_f64(total / units_per_second).ok()?;
+    if elapsed.as_micros() >= i64::MAX as u128 {
         return None;
     }
-    FfmpegTimeDuration::from_str(value).filter(|duration| duration.as_micros() >= 0)
+    i64::try_from(elapsed.as_millis()).ok()
 }
 
 fn cleanup_child(

@@ -22,7 +22,7 @@ use crate::recording::{Error, RecordingSegment};
 use super::{
     AttemptConfig, AttemptEvent, AttemptResult, CameraSupervisor, RecorderEvent, RecorderSet,
     RecorderSettings, RecorderStatus, RecordingCamera, StartupState, cleanup_failed_start,
-    finalize_attempt, parse_progress_time, run_attempt_with_clock, spawn_with_executables,
+    finalize_attempt, parse_progress_ms, run_attempt_with_clock, spawn_with_executables,
 };
 
 const PROGRESS_ONE_SECOND: &str = "[info] frame=    1 fps=1.0 q=-1.0 size=       1kB time=00:00:01.000 bitrate=   8.0kbits/s speed=1x";
@@ -1169,6 +1169,7 @@ do
     :
 done
 printf media > "$output_path"
+printf '%s\r' '[info] frame=    0 fps=0.0 q=0.0 size=       0KiB time=N/A bitrate=N/A speed=N/A' >&2
 printf '%s\r' '[info] frame=    1 fps=1.0 q=-1.0 size=       1kB time=00:00:02.500 bitrate=   3.2kbits/s speed=1x' >&2"#,
     );
     let partial_path = directory.path().join(".attempt-first.partial.mkv");
@@ -1234,15 +1235,31 @@ printf '%s\r' '[info] frame=    2 fps=1.0 q=-1.0 size=       2kB time=00:00:05.0
 }
 
 #[test]
-fn progress_time_rejects_negative_and_non_finite_values() {
-    let _process_test = blocking_process_test_guard();
-    for value in ["-00:00:00.000", "-0.0000001", "01:-01:00", "NaN", "inf"] {
-        assert!(parse_progress_time(value).is_none(), "accepted {value}");
+fn progress_time_rejects_invalid_timestamps() {
+    for value in [
+        "-00:00:00.000",
+        "-0.0000001",
+        "01:-01:00",
+        "NaN",
+        "inf",
+        "1e15",
+        "01:01ms",
+    ] {
+        assert!(parse_progress_ms(value).is_none(), "accepted {value}");
     }
-    assert_eq!(
-        parse_progress_time("00:00:01.250").unwrap().as_micros(),
-        1_250_000
-    );
+}
+
+#[test]
+fn progress_time_converts_to_whole_milliseconds_without_losing_a_tick() {
+    for (time, ms) in [
+        ("00:00:01.250", 1250),
+        ("00:00:02.01", 2010),
+        ("01:02:03.456", 3723456),
+        ("2010ms", 2010),
+        ("2010999us", 2010),
+    ] {
+        assert_eq!(parse_progress_ms(time), Some(ms));
+    }
 }
 
 #[test]
