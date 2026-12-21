@@ -41,8 +41,16 @@ fn load_editor(store: &ExerciseStore, draft: ExerciseDraft) -> ExerciseEditorSta
     let published = match store.revisions(draft.id) {
         Ok(mut revisions) => revisions.pop(),
         Err(error) => {
-            errors.push(format!("Saved publications could not load: {error}. The draft remains editable. Existing publications need repair."));
-            None
+            let recovered = store.recover_publication(&draft).ok().flatten();
+            let message = if recovered.is_some() {
+                "The current publication is available, but part of its history could not load"
+            } else {
+                "Saved publications could not load"
+            };
+            errors.push(format!(
+                "{message}: {error}. The draft remains editable. Damaged files are preserved."
+            ));
+            recovered
         }
     };
     let mut editor = ExerciseEditorState::new(draft, published);

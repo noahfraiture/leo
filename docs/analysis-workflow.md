@@ -63,6 +63,8 @@ Checkpoint saves check the finding and previous decision version under a run-loc
 
 Completed runs retain their frozen inputs and original decisions. Earlier schema-2 runs can supply corrections from `review.json`. The old prompt version requires starting a new run for further model work. Run-format 1 appears in the read-only archive. A damaged or missing run is reported separately from other saved runs.
 
+If an exercise has an unreadable publication, Leo shows a warning. A publication that exactly matches the current saved draft can still be used. Otherwise the instructor must repair the history or publish the intended checklist again.
+
 Earlier exercise revisions keep the instructor's answers and the original wording of each question, including questions about removed steps. The first save of a source-based draft archives the complete original beside its editable copy. When reopening a run from the first whole-checklist prompt, Leo checks each response against that run's saved reference setting, photo order and checkpoint links.
 
 ## Validation

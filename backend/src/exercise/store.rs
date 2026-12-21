@@ -28,6 +28,21 @@ pub struct ExerciseStore {
     pub root: PathBuf,
 }
 
+impl ExerciseRevision {
+    fn as_draft(&self) -> ExerciseDraft {
+        ExerciseDraft {
+            schema_version: self.schema_version,
+            id: self.exercise_id,
+            name: self.name.clone(),
+            edit_version: self.edit_version,
+            checklist: self.checklist.clone(),
+            references: self.references.clone(),
+            demonstration: self.demonstration.clone(),
+            preparation: self.preparation.clone(),
+        }
+    }
+}
+
 impl ExerciseStore {
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self { root: root.into() }
@@ -227,16 +242,7 @@ impl ExerciseStore {
                 "exercise revision identity or schema mismatch".into(),
             ));
         }
-        let mut publication = ExerciseDraft {
-            schema_version: revision.schema_version,
-            id: exercise_id,
-            name: revision.name.clone(),
-            edit_version: revision.edit_version,
-            checklist: revision.checklist.clone(),
-            references: revision.references.clone(),
-            demonstration: revision.demonstration.clone(),
-            preparation: revision.preparation.clone(),
-        };
+        let mut publication = revision.as_draft();
         if ExerciseFile::Publication.validate_source_questions(&bytes, &publication.preparation)? {
             // The remaining publication rules apply to the final checklist. Keep the returned revision intact.
             publication.preparation.questions.clear();
@@ -247,6 +253,31 @@ impl ExerciseStore {
 
     /// Enumerate immutable publications by edit version, leaving the current draft untouched.
     pub fn revisions(&self, exercise_id: Uuid) -> Result<Vec<ExerciseRevision>> {
+        let mut revisions = Vec::new();
+        for id in self.revision_ids(exercise_id)? {
+            revisions.push(self.load_revision(exercise_id, id)?);
+        }
+        revisions.sort_by_key(|revision| (revision.edit_version, revision.id));
+        Ok(revisions)
+    }
+
+    /// With damaged history, an older publication may be obsolete. Only an exact match
+    /// for the saved draft proves the current checklist has been published.
+    pub fn recover_publication(&self, draft: &ExerciseDraft) -> Result<Option<ExerciseRevision>> {
+        let mut ids = self.revision_ids(draft.id)?;
+        ids.sort_unstable();
+        for id in ids.into_iter().rev() {
+            if let Ok(revision) = self.load_revision(draft.id, id)
+                && revision.edit_version == draft.edit_version
+                && revision.as_draft() == *draft
+            {
+                return Ok(Some(revision));
+            }
+        }
+        Ok(None)
+    }
+
+    fn revision_ids(&self, exercise_id: Uuid) -> Result<Vec<Uuid>> {
         let directory = self.directory(exercise_id)?.join("revisions");
         if !directory.try_exists()? {
             return Ok(Vec::new());
@@ -254,7 +285,7 @@ impl ExerciseStore {
         if !fs::symlink_metadata(&directory)?.file_type().is_dir() {
             return Err(Error::InvalidStorageEntry);
         }
-        let mut revisions = Vec::new();
+        let mut ids = Vec::new();
         for entry in fs::read_dir(directory)? {
             let path = entry?.path();
             if path.extension().is_none_or(|extension| extension != "json") {
@@ -267,10 +298,9 @@ impl ExerciseStore {
             else {
                 continue;
             };
-            revisions.push(self.load_revision(exercise_id, id)?);
+            ids.push(id);
         }
-        revisions.sort_by_key(|revision| (revision.edit_version, revision.id));
-        Ok(revisions)
+        Ok(ids)
     }
 
     /// Copy and validate an object image. Its caption can be supplied while editing the draft.
