@@ -104,7 +104,7 @@ pub fn handle_recorder_event(
     match event {
         RecorderEvent::Status { .. } => None,
         RecorderEvent::Faulted { camera_id, message } => {
-            let request = operator.begin_fault(message, true);
+            let request = operator.begin_fault(message);
             if request.is_some() {
                 tracing::error!(camera_id, "fatal recorder event claimed by operator state");
             }
@@ -119,7 +119,7 @@ pub fn handle_recorder_event_channel_closed(
 ) -> Option<FaultSessionRequest> {
     let message = "Recorder runtime stopped unexpectedly.".to_owned();
     operator.recorder_error = Some(message.clone());
-    let cleanup = operator.begin_fault(message.clone(), true);
+    let cleanup = operator.begin_fault(message.clone());
     if cleanup.is_none() {
         operator.set_transient_message(Some(message));
     }

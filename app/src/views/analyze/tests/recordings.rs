@@ -99,7 +99,7 @@ fn repair_list_distinguishes_current_capture_from_retained_or_failed_recordings(
             "faulted" => {
                 harness
                     .operator_mut()
-                    .begin_fault("Recorder failed".into(), true)
+                    .begin_fault("Recorder failed".into())
                     .unwrap();
             }
             "metadata-error" => {

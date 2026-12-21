@@ -160,7 +160,7 @@ fn camera_selection_clears_transient_message_but_preserves_fault_message() {
     start_active(&mut harness.workflow);
     harness
         .workflow
-        .begin_fault("canonical recorder fault".into(), true)
+        .begin_fault("canonical recorder fault".into())
         .expect("active fault should be claimed");
     harness
         .workflow
@@ -330,7 +330,7 @@ fn fault_transition_retains_end_controller_once_when_requested() {
 
     let request = harness
         .workflow
-        .begin_fault("recorder failed".into(), true)
+        .begin_fault("recorder failed".into())
         .expect("first active fault should request cleanup");
 
     assert_eq!(request.directory, directory);
@@ -341,12 +341,7 @@ fn fault_transition_retains_end_controller_once_when_requested() {
         SessionRunState::Faulted { directory: actual } if actual == &directory
     ));
     assert_eq!(harness.workflow.message.as_deref(), Some("recorder failed"));
-    assert!(
-        harness
-            .workflow
-            .begin_fault("duplicate".into(), true)
-            .is_none()
-    );
+    assert!(harness.workflow.begin_fault("duplicate".into()).is_none());
 
     harness.shutdown();
 }
@@ -361,7 +356,7 @@ fn fatal_event_while_starting_cannot_reactivate_the_session() {
 
     let cleanup = harness
         .workflow
-        .begin_fault("recorder failed after readiness".into(), true)
+        .begin_fault("recorder failed after readiness".into())
         .expect("a starting recorder fault should request cleanup");
     assert!(cleanup.controller.is_none());
     request
@@ -473,7 +468,7 @@ fn late_non_stopped_statuses_cannot_revive_finalized_fault_health() {
     start_active(&mut harness.workflow);
     let request = harness
         .workflow
-        .begin_fault("recorder failed".into(), true)
+        .begin_fault("recorder failed".into())
         .expect("active fault should claim cleanup");
     harness
         .workflow
@@ -521,17 +516,16 @@ fn participation_is_written_before_display_state_changes() {
         .workflow
         .finish_start(request.directory, Some(controller));
 
-    let error = harness
+    harness
         .workflow
         .set_participation(2, true)
         .expect_err("controller must reject an unknown session camera");
 
     assert!(!harness.workflow.cameras[1].participating);
-    let cleanup = harness
-        .workflow
-        .begin_fault(error.to_string(), false)
-        .expect("write failure should produce cleanup");
-    assert!(cleanup.controller.is_none());
+    assert!(matches!(
+        harness.workflow.session,
+        SessionRunState::Active { .. }
+    ));
 
     harness.shutdown();
 }
@@ -706,7 +700,7 @@ fn idle_zoom_stays_pending_across_start_until_a_recorder_fault() {
     state.finish_start(start.directory, None);
     assert!(matches!(state.begin_zoom(2), Err(Error::ZoomUnavailable)));
 
-    state.begin_fault("recorder failed".into(), false).unwrap();
+    state.begin_fault("recorder failed".into()).unwrap();
     assert!(matches!(
         cancelled.try_recv(),
         Err(tokio::sync::oneshot::error::TryRecvError::Closed)

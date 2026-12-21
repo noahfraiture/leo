@@ -350,19 +350,16 @@ impl OperatorState {
         Ok(())
     }
 
-    /// Claims one active/starting fatal cleanup and immediately blocks duplicates.
-    pub fn begin_fault(
-        &mut self,
-        message: String,
-        append_end: bool,
-    ) -> Option<FaultSessionRequest> {
+    /// Cancel camera controls even when idle. Only a starting or active session needs cleanup.
+    pub fn begin_fault(&mut self, message: String) -> Option<FaultSessionRequest> {
+        self.zoom.clear();
         let state = std::mem::replace(&mut self.session, SessionRunState::Idle);
         let (directory, controller) = match state {
             SessionRunState::Active {
                 directory,
                 controller,
                 ..
-            } => (directory, if append_end { controller } else { None }),
+            } => (directory, controller),
             SessionRunState::Starting { directory } => (directory, None),
             state => {
                 self.session = state;
@@ -371,7 +368,6 @@ impl OperatorState {
         };
 
         tracing::error!(path = %directory.display(), error = %message, "session fault cleanup requested");
-        self.zoom.clear();
         self.message = Some(message.clone());
         self.session = SessionRunState::Faulted {
             directory: directory.clone(),

@@ -330,7 +330,7 @@ async fn fault_claimed_before_start_continuation_creates_no_event_log() {
         .expect("session should begin starting");
     let events_path = request.events_path.clone();
     let _cleanup = workflow
-        .begin_fault("recorder failed after readiness".into(), true)
+        .begin_fault("recorder failed after readiness".into())
         .expect("fault should claim cleanup while Starting");
 
     let started = AtomicBool::new(false);
@@ -356,7 +356,7 @@ async fn superseded_start_outcomes_cannot_replace_a_newer_fault_warning() {
     let harness = Harness::new();
     let mut workflow = harness.workflow();
     let request = workflow.begin_start(START_UTC_MS).unwrap();
-    workflow.begin_fault("recorder fault".into(), true).unwrap();
+    workflow.begin_fault("recorder fault".into()).unwrap();
     workflow.metadata_error = Some("retained metadata warning".into());
 
     for outcome in [
@@ -409,10 +409,15 @@ async fn recorder_event_channel_closure_faults_an_active_session_once() {
 }
 
 #[tokio::test]
-async fn recorder_channel_closure_while_idle_blocks_start_after_other_actions() {
+async fn recorder_channel_closure_while_idle_cancels_zoom_and_blocks_start() {
     let harness = Harness::new();
     let mut workflow = harness.workflow();
+    let (_, mut cancelled) = workflow.begin_zoom(1).unwrap();
     assert!(handle_recorder_event_channel_closed(&mut workflow).is_none());
+    assert!(matches!(
+        cancelled.try_recv(),
+        Err(tokio::sync::oneshot::error::TryRecvError::Closed)
+    ));
 
     workflow.select_camera(2).unwrap();
 
