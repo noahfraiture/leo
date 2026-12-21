@@ -18,12 +18,7 @@ use uuid::Uuid;
 #[tokio::test]
 #[ignore = "costs money; requires explicit approval and LEO_RUN_PAID_OPENAI_TEST=1"]
 async fn natural_fixture_exercises_application_checkpoint_flow() {
-    assert_eq!(
-        std::env::var("LEO_RUN_PAID_OPENAI_TEST").as_deref(),
-        Ok("1"),
-        "paid test requires explicit approval and LEO_RUN_PAID_OPENAI_TEST=1"
-    );
-    let openai = openai_config_from_environment();
+    let openai = paid_openai_config();
 
     let root = paid_evaluation_root();
     let sessions_root = root.join("sessions");
@@ -72,16 +67,7 @@ async fn natural_fixture_exercises_application_checkpoint_flow() {
 #[tokio::test]
 #[ignore = "costs money; requires explicit approval and LEO_RUN_PAID_OPENAI_TEST=1"]
 async fn controlled_visual_cases() {
-    assert_eq!(
-        std::env::var("LEO_RUN_PAID_OPENAI_TEST").as_deref(),
-        Ok("1"),
-        "paid test requires explicit approval and LEO_RUN_PAID_OPENAI_TEST=1"
-    );
-    assert!(
-        std::env::var_os("OPENAI_BASE_URL").is_none(),
-        "controlled evaluation must use OpenAI directly"
-    );
-    let openai = openai_config_from_environment();
+    let openai = paid_openai_config();
 
     let root = paid_evaluation_root();
     fs::create_dir_all(&root).expect("paid evaluation root should be created");
@@ -205,10 +191,19 @@ fn paid_analysis_profile(max_images: usize) -> backend::profiles::AnalysisProfil
     }
 }
 
-fn openai_config_from_environment() -> OpenAiConfig {
+fn paid_openai_config() -> OpenAiConfig {
+    assert_eq!(
+        std::env::var("LEO_RUN_PAID_OPENAI_TEST").as_deref(),
+        Ok("1"),
+        "paid test requires explicit approval and LEO_RUN_PAID_OPENAI_TEST=1"
+    );
+    assert!(
+        std::env::var_os("OPENAI_BASE_URL").is_none(),
+        "paid evaluation must use OpenAI directly"
+    );
     OpenAiConfig {
         api_key: std::env::var("OPENAI_API_KEY").expect("paid test requires OPENAI_API_KEY"),
-        base_url: std::env::var("OPENAI_BASE_URL").ok(),
+        base_url: None,
     }
 }
 
