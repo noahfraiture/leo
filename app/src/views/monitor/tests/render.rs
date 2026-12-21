@@ -121,6 +121,7 @@ fn zoom_failures_keep_stop_available_and_only_unsupported_zoom_disables_retry() 
             "Zoom is unavailable on this camera.",
         ),
         (Error::Unavailable, false, "Zoom was not confirmed."),
+        (Error::Unreachable, false, "could not reach"),
     ] {
         let mut harness = RenderHarness::new();
         harness.activate();

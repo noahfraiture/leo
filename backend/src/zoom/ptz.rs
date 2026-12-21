@@ -12,24 +12,30 @@ use reqwest::{
     Client, RequestBuilder, Response, StatusCode,
     header::{AUTHORIZATION, HeaderValue, WWW_AUTHENTICATE},
 };
-use url::{Position, Url};
+use url::{Host, Position, Url};
 
-use super::Error;
+use super::{Error, tls};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
 
-// Connections can be pooled across clicks. Credentials belong to a single camera request.
-static HTTP: LazyLock<reqwest::Result<Client>> = LazyLock::new(|| {
+// Reqwest pools connections by origin. Credentials stay on each request.
+static HTTP: LazyLock<Result<Client, Error>> = LazyLock::new(|| Ok(client_builder().build()?));
+static LOCAL_AXIS: LazyLock<Result<Client, Error>> = LazyLock::new(|| {
+    let config = tls::config().map_err(|_| Error::Unreachable)?;
+    Ok(client_builder().tls_backend_preconfigured(config).build()?)
+});
+
+fn client_builder() -> reqwest::ClientBuilder {
     Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
         .timeout(REQUEST_TIMEOUT)
-        .build()
-});
+}
 
 /// Camera control endpoint and the original userinfo for challenge-based authentication.
 pub struct Ptz {
+    client: &'static Client,
     endpoint: Url,
     username: String,
     password: String,
@@ -88,7 +94,12 @@ impl Ptz {
         endpoint
             .query_pairs_mut()
             .append_pair("camera", &channel.to_string());
+        let client = match (control_url, endpoint.host()) {
+            (None, Some(Host::Ipv4(ip))) if ip.is_private() => &LOCAL_AXIS,
+            _ => &HTTP,
+        };
         Ok(Self {
+            client: client.as_ref().map_err(|_| Error::Unreachable)?,
             endpoint,
             username,
             password,
@@ -104,11 +115,10 @@ impl Ptz {
         value: &str,
         expected: StatusCode,
     ) -> Result<Response, Error> {
-        let client = HTTP.as_ref().map_err(|_| Error::Unavailable)?;
         let mut url = self.endpoint.clone();
         url.query_pairs_mut().append_pair(command, value);
         let started = Instant::now();
-        let mut response = self.request(client, &url)?.send().await?;
+        let mut response = self.request(&url)?.send().await?;
         if response.status() == StatusCode::UNAUTHORIZED
             && !(self.username.is_empty() && self.password.is_empty())
         {
@@ -117,7 +127,7 @@ impl Ptz {
                     .map_err(|_| Error::PermissionDenied)?,
             );
             response = self
-                .request(client, &url)?
+                .request(&url)?
                 .timeout(REQUEST_TIMEOUT.saturating_sub(started.elapsed()))
                 .send()
                 .await?;
@@ -131,8 +141,8 @@ impl Ptz {
 
     // Share the negotiated challenge between the capability check and movement.
     // Digest signs each command URI separately and increments its nonce count.
-    fn request(&mut self, client: &Client, url: &Url) -> Result<RequestBuilder, Error> {
-        let request = client.get(url.clone());
+    fn request(&mut self, url: &Url) -> Result<RequestBuilder, Error> {
+        let request = self.client.get(url.clone());
         let Some(challenge) = &mut self.challenge else {
             return Ok(request);
         };

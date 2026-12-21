@@ -9,6 +9,8 @@ pub enum Error {
     PermissionDenied,
     #[error("the camera rejected the zoom request")]
     Rejected,
+    #[error("Leo could not reach the camera's zoom controls.")]
+    Unreachable,
     #[error("could not communicate with the camera control endpoint")]
     Unavailable,
 }
@@ -16,6 +18,6 @@ pub enum Error {
 // reqwest errors can contain the full request URL. Keep transport diagnostics private.
 impl From<reqwest::Error> for Error {
     fn from(_: reqwest::Error) -> Self {
-        Self::Unavailable
+        Self::Unreachable
     }
 }

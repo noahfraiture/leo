@@ -148,6 +148,7 @@ pub fn spawn_zoom_camera(
                 zoom.remove(&camera_id);
             }
             Err(error) => {
+                tracing::warn!(camera_id, %error, "camera zoom failed");
                 zoom.insert(camera_id, super::ZoomState::Failed(error));
             }
         }

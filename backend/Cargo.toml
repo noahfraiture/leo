@@ -10,6 +10,8 @@ futures-util = "0.3"
 http-auth = { version = "0.1.10", features = ["http10"] }
 percent-encoding = "2"
 reqwest = { version = "0.13.4", default-features = false, features = ["rustls", "json", "stream"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-platform-verifier = "0.7"
 ffmpeg-sidecar = { version = "=2.5.2", default-features = false }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 rig-core = "0.41.0"
@@ -26,8 +28,10 @@ url = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
 rig-core = { version = "0.41.0", features = ["test-utils"] }
 tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 
 [features]
 test-support = []

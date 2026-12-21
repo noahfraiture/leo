@@ -283,6 +283,8 @@ Monitor offers Zoom out and Zoom in for the selected camera while idle or record
 
 The backend checks the channel's VAPIX command list and sends one relative movement of +1000 or -1000 device units. The RTSP URL's `camera` query parameter selects the Axis channel (default 1). An optional per-camera `controlUrl` in settings.json specifies a separate HTTP(S) origin and owns its credentials. The default uses the RTSP host and credentials over HTTPS on port 443.
 
+For default endpoints on private IPv4 addresses, Leo also verifies [Axis factory Device IDs](https://help.axis.com/en-us/axis-os-knowledge-base) with the [Axis ECC and RSA bundles](https://www.axis.com/support/public-key-infrastructure-repository) in `backend/src/zoom/`. This assumes a trusted LAN where each configured IP leads to the intended camera. Explicit `controlUrl` values and other hosts retain standard HTTPS verification.
+
 ## Development Recipes
 
 Enter `nix develop` in each of three terminals, then start the two-fixture local example:

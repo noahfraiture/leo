@@ -2,6 +2,7 @@
 
 mod error;
 mod ptz;
+mod tls;
 pub use error::Error;
 
 use ptz::Ptz;
@@ -54,6 +55,13 @@ pub async fn step(
         ZoomDirection::In => "1000",
         ZoomDirection::Out => "-1000",
     };
-    camera.get("rzoom", offset, StatusCode::NO_CONTENT).await?;
+    // Only a lost response to the movement itself can leave the zoom uncertain.
+    camera
+        .get("rzoom", offset, StatusCode::NO_CONTENT)
+        .await
+        .map_err(|error| match error {
+            Error::Unreachable => Error::Unavailable,
+            other => other,
+        })?;
     Ok(())
 }
