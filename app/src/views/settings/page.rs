@@ -125,7 +125,7 @@ fn save_outcome(
     running: Option<&crate::settings::ResolvedSettings>,
     submitted: &ApplicationSettings,
 ) -> SaveOutcome {
-    if let Some(running) = running {
+    if let Some(running) = running.filter(|settings| settings.participation_error.is_none()) {
         let mut active = running.settings.clone();
         active.workflow = submitted.workflow;
         if active == *submitted {

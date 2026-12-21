@@ -42,6 +42,18 @@ fn failed_begin_save_selects_the_first_camera_with_an_error() {
 }
 
 #[test]
+fn repairing_participation_requires_restart_even_when_the_fallback_is_saved() {
+    let root = tempfile::tempdir().unwrap();
+    let store = SettingsStore::new(root.path().join("settings.json"), root.path().join("data"));
+    let mut active = store.resolve(Settings::default()).unwrap();
+    active.participation_error = Some("Invalid initial participation".into());
+    assert_eq!(
+        save_outcome(Some(&active), &active.settings),
+        SaveOutcome::RestartRequired
+    );
+}
+
+#[test]
 fn preset_applies_on_save_while_other_runtime_changes_require_restart() {
     let root = tempfile::tempdir().unwrap();
     let store = SettingsStore::new(root.path().join("settings.json"), root.path().join("data"));
