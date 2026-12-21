@@ -60,7 +60,7 @@ fn form_renders_the_recording_controls_and_both_analysis_presets() {
             id: 1,
             name: "Camera 1".into(),
             rtsp_url: "rtsp://render-camera.example/stream".into(),
-            control_url: None,
+            control_url: Some("https://control-camera.example/".into()),
             initially_included_in_analysis: true,
         }],
         ..ApplicationSettings::default()
@@ -83,6 +83,8 @@ fn form_renders_the_recording_controls_and_both_analysis_presets() {
     }
     assert!(html.contains("webkitdirectory"), "{html}");
     assert!(html.contains(&default_data_root), "{html}");
+    assert!(html.contains("Zoom uses a separate control URL"));
+    assert!(!html.contains("control-camera.example"));
     assert_eq!(
         html.matches("rtsp://render-camera.example/stream").count(),
         1,

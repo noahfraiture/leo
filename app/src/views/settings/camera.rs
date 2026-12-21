@@ -76,6 +76,11 @@ fn CameraEditor(id: u32) -> Element {
                 error: page.field_errors.get(&SettingsField::CameraRtspUrl(id)).cloned(),
                 oninput: move |value| state.write().edit_camera(id, |camera| camera.rtsp_url = value),
             }
+            if camera.control_url.is_some() {
+                p { class: "text-sm opacity-80",
+                    "Zoom uses a separate control URL in settings.json. Changing the RTSP URL leaves it unchanged."
+                }
+            }
             label { class: "flex items-center gap-2 text-sm",
                 input {
                     class: "checkbox checkbox-sm", r#type: "checkbox",

@@ -170,6 +170,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_implicit_private_ipv4_endpoints_use_the_axis_client() {
+        let private = "rtsp://192.168.1.10/video";
+        for (stream, control, expected) in [
+            (private, None, &LOCAL_AXIS),
+            (private, Some("https://192.168.1.10"), &HTTP),
+            ("rtsp://203.0.113.1/video", None, &HTTP),
+            ("rtsp://cam.local/video", None, &HTTP),
+            ("rtsp://[::1]/video", None, &HTTP),
+        ] {
+            let ptz = Ptz::new(stream, control).unwrap();
+            assert!(std::ptr::eq(ptz.client, expected.as_ref().unwrap()));
+        }
+    }
+
+    #[test]
     fn resolves_channel_and_keeps_credentials_with_their_origin() {
         let stream = "rtsp://user:p%40ss@[::1]:8554/video?camera=2";
         let default = Ptz::new(stream, None).unwrap();
