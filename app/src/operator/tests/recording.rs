@@ -246,6 +246,23 @@ async fn all_camera_startup_failure_rolls_back_staging_without_stop() {
 }
 
 #[tokio::test]
+async fn start_rejects_a_linked_sessions_root_before_contacting_the_recorder() {
+    let harness = Harness::new();
+    let mut workflow = harness.workflow();
+    let target = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(target.path(), &workflow.session_root).unwrap();
+    let request = workflow.begin_start(START_UTC_MS).unwrap();
+
+    let outcome =
+        run_start_session_with(request, async { panic!("recorder started") }, |_| true).await;
+    apply_start_outcome(&mut workflow, outcome);
+
+    assert!(matches!(workflow.session, SessionRunState::Idle));
+    assert!(target.path().read_dir().unwrap().next().is_none());
+    harness.shutdown();
+}
+
+#[tokio::test]
 async fn staging_collision_preserves_existing_files_and_never_starts_the_recorder() {
     let harness = Harness::new();
     let mut workflow = harness.workflow();

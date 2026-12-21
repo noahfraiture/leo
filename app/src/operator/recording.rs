@@ -206,10 +206,16 @@ impl StartSessionRequest {
     /// A collision preserves the existing folder; partial creation remains available for diagnosis.
     pub fn prepare_storage(&self) -> Result<(), super::Error> {
         let root = self.directory.parent().unwrap_or(Path::new("."));
-        fs::create_dir_all(root).map_err(|source| super::Error::CreateDirectory {
-            path: root.to_owned(),
-            source,
-        })?;
+        let metadata = fs::create_dir_all(root)
+            .and_then(|_| fs::symlink_metadata(root))
+            .map_err(|source| super::Error::CreateDirectory {
+                path: root.to_owned(),
+                source,
+            })?;
+        // The catalogue only discovers recordings under a direct sessions directory.
+        if !metadata.is_dir() {
+            return Err(super::Error::InvalidSessionRoot(root.to_owned()));
+        }
         for directory in std::iter::once(self.directory.clone())
             .chain(std::iter::once(self.directory.join("recordings")))
             .chain(self.recording_cameras.iter().map(|camera| {

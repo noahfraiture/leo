@@ -19,6 +19,8 @@ pub enum Error {
     AnalysisRunning,
     #[error("camera {camera_id} is not configured")]
     UnknownCamera { camera_id: u32 },
+    #[error("the sessions folder must be a direct directory: {0}")]
+    InvalidSessionRoot(PathBuf),
     #[error("failed to create session directory {path}")]
     CreateDirectory {
         path: PathBuf,
