@@ -26,7 +26,7 @@ pub struct CameraState {
 /// A camera has an entry only while a step is pending or its last step failed.
 pub enum ZoomState {
     Pending {
-        // Leaving the active session drops this sender and cancels outstanding camera I/O.
+        // Clearing the pending entry cancels outstanding camera I/O.
         _cancel_on_drop: oneshot::Sender<()>,
     },
     Failed(backend::zoom::Error),
@@ -52,7 +52,6 @@ pub enum SessionRunState {
         controller: Option<SessionController>,
         /// Monotonic timeline origin, retained even if metadata later becomes unavailable.
         started_at: Instant,
-        zoom: HashMap<u32, ZoomState>,
     },
     Stopping {
         directory: PathBuf,
@@ -93,6 +92,8 @@ pub struct FaultSessionRequest {
 pub struct OperatorState {
     pub cameras: Vec<CameraState>,
     pub selected_camera_id: Option<u32>,
+    /// Per-camera zoom requests and errors survive the transition from idle to recording.
+    pub zoom: HashMap<u32, ZoomState>,
     pub session: SessionRunState,
     /// Last completed scan of analyzable recordings and directories needing repair.
     pub catalogue: SessionCatalog,
@@ -132,6 +133,7 @@ impl OperatorState {
         let mut operator = Self {
             cameras,
             selected_camera_id,
+            zoom: HashMap::new(),
             session: SessionRunState::Idle,
             catalogue: SessionCatalog::default(),
             session_refresh_id: None,
@@ -158,14 +160,16 @@ impl OperatorState {
         camera_id: u32,
     ) -> Result<(CameraSettings, oneshot::Receiver<()>), Error> {
         let index = self.camera_index(camera_id)?;
-        let SessionRunState::Active { zoom, .. } = &mut self.session else {
-            return Err(Error::ZoomUnavailable);
-        };
-        if zoom.get(&camera_id).is_some_and(ZoomState::blocks_step) {
+        let session_ready = matches!(
+            self.session,
+            SessionRunState::Idle | SessionRunState::Active { .. }
+        );
+        let status = self.zoom.get(&camera_id);
+        if !session_ready || status.is_some_and(ZoomState::blocks_step) {
             return Err(Error::ZoomUnavailable);
         }
         let (cancel, cancelled) = oneshot::channel();
-        zoom.insert(
+        self.zoom.insert(
             camera_id,
             ZoomState::Pending {
                 _cancel_on_drop: cancel,
@@ -286,7 +290,6 @@ impl OperatorState {
             directory,
             controller,
             started_at,
-            zoom: HashMap::new(),
         };
         self.message = None;
     }
@@ -323,6 +326,7 @@ impl OperatorState {
         };
 
         tracing::info!(path = %directory.display(), "session stop requested");
+        self.zoom.clear();
         self.session = SessionRunState::Stopping {
             directory: directory.clone(),
         };
@@ -373,6 +377,7 @@ impl OperatorState {
         };
 
         tracing::error!(path = %directory.display(), error = %message, "session fault cleanup requested");
+        self.zoom.clear();
         self.message = Some(message.clone());
         self.session = SessionRunState::Faulted {
             directory: directory.clone(),
@@ -397,6 +402,7 @@ impl OperatorState {
             return;
         }
         tracing::error!(path = %directory.display(), error = %message, "session fault cleanup finished");
+        self.zoom.clear();
         for camera in &mut self.cameras {
             camera.recorder_status = RecorderStatus::Stopped;
         }

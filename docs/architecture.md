@@ -279,7 +279,9 @@ One `camera` process represents one local fixture-backed source and supervises a
 
 Each RTSP stream is available at `/axis-media/media.amp`. The fixture publisher loops the video and scales a live center crop back to the source dimensions. A relative zoom command changes that crop for every reader of this camera. Pan and tilt remain validation-only. HTTP health becomes available after FFmpeg publishes its first frame. Ctrl-C or a child exit shuts down both children.
 
-During recording, the controls beside the Monitor camera grid offer Zoom out and Zoom in for the selected camera. `operator::spawn_zoom_camera` binds each click to that camera and calls `backend::zoom::step`. The backend checks the channel's VAPIX command list and sends one relative movement of +1000 or -1000 device units. The RTSP URL's `camera` query parameter selects the Axis channel (default 1). An optional per-camera `controlUrl` in settings.json specifies a separate HTTP(S) origin and owns its credentials. The default uses the RTSP host and credentials over HTTPS on port 443. Pending requests and errors belong to the camera for the duration of the session. Other cameras and Stop remain available. Ending the session cancels pending control work.
+Monitor offers Zoom out and Zoom in for the selected camera while idle or recording. `operator::spawn_zoom_camera` binds each click to that camera. `OperatorState` tracks pending requests and errors per camera across Start. Other cameras and session controls remain available. Stop or a recorder fault cancels pending zoom requests and clears errors.
+
+The backend checks the channel's VAPIX command list and sends one relative movement of +1000 or -1000 device units. The RTSP URL's `camera` query parameter selects the Axis channel (default 1). An optional per-camera `controlUrl` in settings.json specifies a separate HTTP(S) origin and owns its credentials. The default uses the RTSP host and credentials over HTTPS on port 443.
 
 ## Development Recipes
 

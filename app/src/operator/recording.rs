@@ -136,20 +136,19 @@ pub fn spawn_zoom_camera(
         return;
     };
     dioxus::dioxus_core::spawn_forever(async move {
-        // Prefer cancellation if the old session ended while a camera response was ready.
+        // Stop or a recorder fault takes precedence over a simultaneous camera response.
         let result = tokio::select! {
             biased;
             _ = cancelled => return,
             result = backend::zoom::step(&config.rtsp_url, config.control_url.as_deref(), direction) => result,
         };
-        if let SessionRunState::Active { zoom, .. } = &mut operator.write().session {
-            match result {
-                Ok(()) => {
-                    zoom.remove(&camera_id);
-                }
-                Err(error) => {
-                    zoom.insert(camera_id, super::ZoomState::Failed(error));
-                }
+        let zoom = &mut operator.write().zoom;
+        match result {
+            Ok(()) => {
+                zoom.remove(&camera_id);
+            }
+            Err(error) => {
+                zoom.insert(camera_id, super::ZoomState::Failed(error));
             }
         }
     });

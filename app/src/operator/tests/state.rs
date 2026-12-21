@@ -724,10 +724,28 @@ fn catalogue_completion_preserves_newer_operator_error_messages() {
 }
 
 #[test]
-fn zoom_requires_active_recording_and_uses_the_requested_camera() {
+fn idle_zoom_stays_pending_across_start_until_a_recorder_fault() {
     let mut harness = Harness::new();
     let state = &mut harness.workflow;
+    let (target, mut cancelled) = state.begin_zoom(2).unwrap();
+    assert_eq!(target.id, 2);
+
+    let start = state.begin_start(START_UTC_MS).unwrap();
+    assert!(matches!(state.begin_zoom(1), Err(Error::ZoomUnavailable)));
+    state.finish_start(start.directory, None);
     assert!(matches!(state.begin_zoom(2), Err(Error::ZoomUnavailable)));
+
+    state.begin_fault("recorder failed".into(), false).unwrap();
+    assert!(matches!(
+        cancelled.try_recv(),
+        Err(tokio::sync::oneshot::error::TryRecvError::Closed)
+    ));
+}
+
+#[test]
+fn zoom_is_per_camera_and_available_again_after_stop() {
+    let mut harness = Harness::new();
+    let state = &mut harness.workflow;
     start_active(state);
     state.select_camera(1).unwrap();
     let (target, mut cancelled) = state.begin_zoom(2).unwrap();
@@ -744,4 +762,6 @@ fn zoom_requires_active_recording_and_uses_the_requested_camera() {
         Err(tokio::sync::oneshot::error::TryRecvError::Closed)
     ));
     assert!(matches!(state.begin_zoom(2), Err(Error::ZoomUnavailable)));
+    state.finish_stop(Ok(Default::default())).unwrap();
+    assert!(state.begin_zoom(2).is_ok());
 }

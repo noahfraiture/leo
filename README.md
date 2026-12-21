@@ -30,7 +30,7 @@ just app
 
 On first launch, `just app` opens Settings. Add the fixture cameras with RTSP URLs `rtsp://127.0.0.1:8554/axis-media/media.amp` and `rtsp://127.0.0.1:8555/axis-media/media.amp`, save, and restart Leo to activate them. If recording settings cannot load, Leo opens Settings with recovery guidance. Invalid monitoring or analysis settings leave recording available.
 
-For recording zoom with these fixtures, set the first camera's `controlUrl` to `http://127.0.0.1:8080` and the second's to `http://127.0.0.1:8081` in `settings.json`, then restart Leo. During recording, select a camera in Monitor and click **Zoom out** or **Zoom in** under its name. Each click moves that camera one step.
+To use zoom with these fixtures, set the first camera's `controlUrl` to `http://127.0.0.1:8080` and the second's to `http://127.0.0.1:8081` in `settings.json`, then restart Leo. While idle or recording, select a camera in Monitor and click **Zoom out** or **Zoom in** under its name. Each click moves that camera one step.
 
 ### Find physical Axis cameras
 

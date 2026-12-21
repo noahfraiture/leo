@@ -51,15 +51,12 @@ pub fn SelectedCameraControls(camera_id: u32, name: String, participating: bool)
     }
 }
 
-/// Controls and feedback for the selected camera in the current recording.
+/// Live zoom controls and feedback for the selected camera.
 #[component]
 fn ZoomControls(camera_id: u32, name: String) -> Element {
     let operator_state = use_context::<Signal<OperatorState>>();
     let state = operator_state.read();
-    let SessionRunState::Active { zoom, .. } = &state.session else {
-        return rsx! {};
-    };
-    let status = zoom.get(&camera_id);
+    let status = state.zoom.get(&camera_id);
     let disabled = status.is_some_and(ZoomState::blocks_step);
     let message = match status {
         Some(ZoomState::Pending { .. }) => Some("Adjusting zoom…".to_owned()),
