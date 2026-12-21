@@ -15,11 +15,10 @@ use uuid::Uuid;
 pub fn EvidenceViewer(session_id: Uuid, run_id: Uuid, criterion_id: Uuid) -> Element {
     let AnalysisContext { mut state } = use_context();
     let page = state.read();
-    let Some(entry) = page
-        .sessions
-        .get(&session_id)
-        .and_then(|s| s.runs.get(&run_id))
-    else {
+    let Some(session) = page.sessions.get(&session_id) else {
+        return rsx! {};
+    };
+    let Some(entry) = session.runs.get(&run_id) else {
         return rsx! {};
     };
     let snapshot = &entry.snapshot;
@@ -59,7 +58,10 @@ pub fn EvidenceViewer(session_id: Uuid, run_id: Uuid, criterion_id: Uuid) -> Ele
         finding.initial.judgment != Judgment::CannotVerify
             && later.judgment != finding.initial.judgment
     });
-    let basis = draft.basis;
+    let pin_basis = (!session.is_loading()
+        && !entry.saving_review
+        && snapshot.criterion_basis(criterion_id).ok().as_ref() == Some(&draft.basis))
+    .then_some(draft.basis);
     // Older runs store the analysis error prefix even when skipping a closer look was expected.
     let skipped = finding
         .recheck_note
@@ -84,7 +86,8 @@ pub fn EvidenceViewer(session_id: Uuid, run_id: Uuid, criterion_id: Uuid) -> Ele
                 run_id,
                 start_ms,
                 clip_end_ms,
-                on_pin: move |ms| {
+                pin_basis,
+                on_pin: move |(ms, basis): (u64, String)| {
                     state
                         .write()
                         .edit_checkpoint(

@@ -8,11 +8,15 @@ use uuid::Uuid;
 pub fn RunHistory(session_id: Uuid, directory: PathBuf) -> Element {
     let context = use_context::<AnalysisContext>();
     let mut state = context.state;
-    let (mut runs, selected) = state
+    let (mut runs, selected, needs_refresh) = state
         .read()
         .sessions
         .get(&session_id)
         .map(|session| {
+            let review_failed = session
+                .selected_run_id
+                .and_then(|id| session.runs.get(&id))
+                .is_some_and(|run| run.review_error.is_some());
             (
                 session
                     .runs
@@ -37,6 +41,7 @@ pub fn RunHistory(session_id: Uuid, directory: PathBuf) -> Element {
                     })
                     .collect::<Vec<_>>(),
                 session.selected_run_id,
+                !session.is_loading() && (session.error.is_some() || review_failed),
             )
         })
         .unwrap_or_default();
@@ -82,13 +87,7 @@ pub fn RunHistory(session_id: Uuid, directory: PathBuf) -> Element {
                 }
             }
         }
-        if context
-            .state
-            .read()
-            .sessions
-            .get(&session_id)
-            .is_some_and(|s| s.error.is_some())
-        {
+        if needs_refresh {
             button {
                 class: "btn btn-ghost btn-xs self-start",
                 onclick: move |_| analysis::load_session(context, session_id, directory.clone(), true),

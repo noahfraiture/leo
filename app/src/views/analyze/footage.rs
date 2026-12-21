@@ -18,7 +18,10 @@ enum PlayerEvent {
         start_ms: u64,
         cameras: Vec<u32>,
     },
-    Pin(u64),
+    Pin {
+        ms: u64,
+        basis: String,
+    },
 }
 
 /// Key this component by run and checkpoint. A pin always refers to the shared recording time.
@@ -28,7 +31,8 @@ pub fn SynchronizedFootage(
     run_id: Uuid,
     start_ms: u64,
     clip_end_ms: Option<u64>,
-    on_pin: EventHandler<u64>,
+    pin_basis: Option<String>,
+    on_pin: EventHandler<(u64, String)>,
 ) -> Element {
     let context = use_context::<AnalysisContext>();
     let cameras = use_context::<super::labels::RecordedCameras>();
@@ -137,12 +141,16 @@ pub fn SynchronizedFootage(
                     hidden: true,
                     "Retry unavailable footage"
                 }
-                button {
-                    r#type: "button",
-                    class: "btn btn-outline btn-sm",
-                    "data-transport": "pin",
-                    disabled: true,
-                    "Attach timestamp"
+                // The player enables its button on mount. Review state controls the fieldset.
+                fieldset { disabled: pin_basis.is_none(),
+                    button {
+                        r#type: "button",
+                        class: "btn btn-outline btn-sm",
+                        "data-transport": "pin",
+                        "data-review-basis": pin_basis.as_deref().unwrap_or_default(),
+                        disabled: true,
+                        "Attach timestamp"
+                    }
                 }
             }
         }
@@ -157,7 +165,7 @@ fn use_transport(
     source: Arc<PlaybackSource>,
     start_ms: u64,
     clip_end_ms: Option<u64>,
-    on_pin: EventHandler<u64>,
+    on_pin: EventHandler<(u64, String)>,
 ) -> (String, Signal<Option<String>>) {
     let media = use_context::<MediaRegistry>();
     let id = use_hook(|| format!("footage-{}", Uuid::new_v4()));
@@ -181,7 +189,7 @@ fn use_transport(
         spawn(async move {
             while let Ok(event) = player.recv::<PlayerEvent>().await {
                 match event {
-                    PlayerEvent::Pin(ms) => on_pin.call(ms.min(duration_ms)),
+                    PlayerEvent::Pin { ms, basis } => on_pin.call((ms.min(duration_ms), basis)),
                     PlayerEvent::Window {
                         start_ms: start,
                         cameras,

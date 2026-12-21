@@ -111,7 +111,7 @@ pub fn JudgmentEditor(session_id: Uuid, run_id: Uuid, criterion_id: Uuid) -> Ele
                 button {
                     class: "btn btn-outline btn-sm",
                     onclick: move |_| {
-                        if let Some(entry) = state.write().selected_run_mut(session_id, run_id)
+                        if let Some(entry) = state.write().review_entry_mut(session_id, run_id)
                         {
                             entry.drafts.remove(&criterion_id);
                             entry.review_error = None;
@@ -125,13 +125,7 @@ pub fn JudgmentEditor(session_id: Uuid, run_id: Uuid, criterion_id: Uuid) -> Ele
                     id: "analysis-save-review",
                     class: "btn btn-primary",
                     disabled,
-                    onclick: move |_| analysis::save_checkpoint(
-                        context,
-                        session_id,
-                        run_id,
-                        criterion_id,
-                        basis.clone(),
-                    ),
+                    onclick: move |_| analysis::save_review(context, session_id, run_id, Some(criterion_id), &basis),
                     if last {
                         "Save review"
                     } else {

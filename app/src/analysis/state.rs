@@ -124,26 +124,6 @@ impl RunEntry {
         })
     }
 
-    pub fn edit_assessment(&mut self, basis: &str, update: impl FnOnce(&mut AssessmentDraft)) {
-        if self.saving_review
-            || self.snapshot.assessment_edit_basis().ok().as_deref() != Some(basis)
-        {
-            return;
-        }
-        if let Some(mut draft) = self.assessment_draft()
-            && draft.basis == basis
-        {
-            update(&mut draft);
-            let saved = self.snapshot.current_student_assessment();
-            let unchanged = saved.map_or(
-                draft.outcome == backend::analysis::StudentOutcome::NeedsEvidence
-                    && draft.note.is_empty(),
-                |s| s.outcome == draft.outcome && s.note == draft.note,
-            );
-            self.assessment_edit = (!unchanged).then_some(draft);
-        }
-    }
-
     pub fn assessment_draft_is_saved(&self) -> bool {
         self.assessment_edit.is_none() && self.snapshot.current_student_assessment().is_some()
     }
@@ -195,6 +175,7 @@ impl SessionAnalyses {
             Entry::Occupied(slot) => {
                 let entry = slot.into_mut();
                 entry.snapshot = snapshot;
+                entry.review_error = None;
                 entry
             }
             Entry::Vacant(slot) => slot.insert(RunEntry::new(snapshot)),
@@ -368,36 +349,6 @@ impl AnalysisPageState {
                 .filter(|run| run.session_id == session_id)
                 .and_then(|run| run.run_id);
             session.apply_history(session_id, id, history, active_run);
-        }
-    }
-
-    /// Queued input events only apply to their original checkpoint and review version.
-    pub fn edit_checkpoint(
-        &mut self,
-        session_id: Uuid,
-        run_id: Uuid,
-        criterion_id: Uuid,
-        basis: &str,
-        update: impl FnOnce(&mut CheckpointDecision),
-    ) {
-        let Some(entry) = self
-            .selected_run_mut(session_id, run_id)
-            .filter(|entry| !entry.saving_review && entry.selected_criterion == Some(criterion_id))
-        else {
-            return;
-        };
-        if let Some(mut draft) = entry.checkpoint_draft(criterion_id)
-            && draft.basis == basis
-        {
-            update(&mut draft.decision);
-            if entry.snapshot.checkpoint_decision(criterion_id).as_ref() == Some(&draft.decision)
-                && entry.snapshot.criterion_basis(criterion_id).as_deref().ok() == Some(basis)
-            {
-                entry.drafts.remove(&criterion_id);
-            } else {
-                entry.drafts.insert(criterion_id, draft);
-            }
-            entry.review_error = None;
         }
     }
 

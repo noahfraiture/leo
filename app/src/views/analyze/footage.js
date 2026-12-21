@@ -148,10 +148,13 @@ listen(retry, "click", () => {
     update();
 });
 listen(timeline, "input", () => seek(Number(timeline.value)));
-listen(control("pin"), "click", () => {
+listen(control("pin"), "click", event => {
+    // The Rust handler may have re-rendered with a newer review by the time this arrives.
+    const basis = event.currentTarget.dataset.reviewBasis;
+    if (!basis) return;
     playing = false;
     update();
-    dioxus.send({pin: Math.round(displayedPosition())});
+    dioxus.send({pin: {ms: Math.round(displayedPosition()), basis}});
 });
 for (const camera of cameras) {
     // A loading or unavailable-camera message can cover the video while the transport is running.

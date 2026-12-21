@@ -249,6 +249,20 @@ fn history_failure_is_reported_without_becoming_a_candidate_judgment() {
 }
 
 #[test]
+fn a_failed_review_save_offers_history_refresh() {
+    let session_id = Uuid::new_v4();
+    let run_id = Uuid::new_v4();
+    let run = test_snapshot(session_id, run_id, RunStage::Ready);
+    let mut harness = prepared(session_id, Some(run));
+    let session = harness.analysis.sessions.get_mut(&session_id).unwrap();
+    session.finish_review(run_id, None, Err("Another reviewer saved first.".into()));
+
+    let html = render_recording(harness);
+    assert!(html.contains("Another reviewer saved first."));
+    assert_button_disabled(&html, "Refresh history", false);
+}
+
+#[test]
 fn unreadable_history_never_offers_cached_results_as_available() {
     for whole_read_failed in [false, true] {
         let session_id = Uuid::new_v4();

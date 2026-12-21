@@ -191,15 +191,7 @@ impl RunStore {
             return Err(RunError::Invalid("The reviewed checkpoints or overall assessment changed. Refresh the history before saving.".into()));
         }
         let basis = snapshot.assessment_basis()?;
-        if snapshot.checkpoint.stage != RunStage::Ready
-            || !snapshot
-                .inputs
-                .exercise
-                .checklist
-                .criteria
-                .iter()
-                .all(|item| snapshot.is_reviewed(item.id))
-        {
+        if !snapshot.all_checkpoints_reviewed() {
             return Err(RunError::Invalid(
                 "Finish reviewing every current checkpoint before saving the overall assessment"
                     .into(),

@@ -27,6 +27,65 @@ fn history_with(run: backend::analysis::RunSnapshot) -> RunHistory {
     }
 }
 
+fn reviewed_snapshot(session_id: Uuid, run_id: Uuid) -> backend::analysis::RunSnapshot {
+    let mut snapshot = test_snapshot(session_id, run_id, RunStage::Ready);
+    let id = snapshot.inputs.exercise.checklist.criteria[0].id;
+    snapshot
+        .operator_review
+        .marks
+        .push(backend::analysis::ReviewMark {
+            criterion_id: id,
+            basis: snapshot.criterion_basis(id).unwrap(),
+            decision: snapshot.checkpoint_decision(id),
+            created_utc_ms: 1,
+        });
+    snapshot
+}
+
+#[test]
+fn a_stale_timestamp_cannot_change_or_submit_a_preserved_draft() {
+    let session = Uuid::new_v4();
+    let run = Uuid::new_v4();
+    let mut snapshot = test_snapshot(session, run, RunStage::Ready);
+    let id = snapshot.inputs.exercise.checklist.criteria[0].id;
+    let basis = snapshot.criterion_basis(id).unwrap();
+    let mut page = AnalysisPageState::default();
+    refresh(&mut page, session, history_with(snapshot.clone()));
+    page.edit_checkpoint(session, run, id, &basis, |d| d.comment = "My note".into());
+    snapshot.checkpoint.assessments[0].reason = "Revised result".into();
+    refresh(&mut page, session, history_with(snapshot));
+
+    page.edit_checkpoint(session, run, id, &basis, |d| d.timestamp_ms = Some(800));
+    assert!(page.begin_review(session, run, Some(id), &basis).is_none());
+    let decision = &page.sessions[&session].runs[&run].drafts[&id].decision;
+    assert_eq!(decision.timestamp_ms, None);
+    assert_eq!(decision.comment, "My note");
+}
+
+#[test]
+fn only_one_save_can_claim_the_selected_review() {
+    let session = Uuid::new_v4();
+    let run = Uuid::new_v4();
+    let snapshot = test_snapshot(session, run, RunStage::Ready);
+    let id = snapshot.inputs.exercise.checklist.criteria[0].id;
+    let basis = snapshot.criterion_basis(id).unwrap();
+    let mut page = AnalysisPageState::default();
+    refresh(&mut page, session, history_with(snapshot.clone()));
+
+    // Accepting the unedited finding is valid. An overall assessment must wait.
+    let overall = snapshot.assessment_edit_basis().unwrap();
+    assert!(page.begin_review(session, run, None, &overall).is_none());
+    assert!(page.begin_review(session, run, Some(id), &basis).is_some());
+    assert!(page.begin_review(session, run, Some(id), &basis).is_none());
+    let history = page.sessions.get_mut(&session).unwrap();
+    history.selected_run_id = None;
+    history.finish_review(run, Some(id), Ok(reviewed_snapshot(session, run)));
+    assert!(history.selected_run_id.is_none());
+    assert!(history.runs[&run].snapshot.is_reviewed(id));
+    history.selected_run_id = Some(run);
+    assert!(page.begin_review(session, run, Some(id), &basis).is_none());
+}
+
 #[test]
 fn loaded_assessment_editor_uses_only_the_current_saved_decision() {
     for (stage, changed_result) in [
@@ -101,7 +160,7 @@ fn history_refresh_updates_a_pristine_overall_assessment() {
 fn refresh_preserves_an_unsaved_overall_edit_with_its_original_version() {
     let session = Uuid::new_v4();
     let run = Uuid::new_v4();
-    let mut snapshot = test_snapshot(session, run, RunStage::Ready);
+    let mut snapshot = reviewed_snapshot(session, run);
     let original = snapshot.assessment_edit_basis().unwrap();
     let mut page = AnalysisPageState::default();
     page.apply_snapshot(snapshot.clone());
@@ -112,6 +171,11 @@ fn refresh_preserves_an_unsaved_overall_edit_with_its_original_version() {
         .get_mut(&run)
         .unwrap()
         .edit_assessment(&original, |draft| draft.note = "Unsaved comment".into());
+    page.sessions.get_mut(&session).unwrap().finish_review(
+        run,
+        None,
+        Err("Saved assessment changed".into()),
+    );
 
     snapshot
         .operator_review
@@ -130,6 +194,7 @@ fn refresh_preserves_an_unsaved_overall_edit_with_its_original_version() {
         .runs
         .get_mut(&run)
         .unwrap();
+    assert!(entry.review_error.is_none());
     entry.edit_assessment(&original, |draft| draft.note.clear());
     let displayed = entry.assessment_draft().unwrap();
     assert_ne!(
@@ -147,7 +212,7 @@ fn refresh_preserves_an_unsaved_overall_edit_with_its_original_version() {
 
 #[test]
 fn reverting_the_edited_note_restores_a_clean_editor() {
-    let mut snapshot = test_snapshot(Uuid::new_v4(), Uuid::new_v4(), RunStage::Ready);
+    let mut snapshot = reviewed_snapshot(Uuid::new_v4(), Uuid::new_v4());
     snapshot
         .operator_review
         .assessments

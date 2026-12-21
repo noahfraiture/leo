@@ -218,7 +218,9 @@ const verifyRunHistory = async (reviewedRun) => {
     if (history.options.length !== 2 || !Array.from(history.options).some((option) => option.value === reviewedRun)) {
         throw new Error("Run history lost the earlier analysis");
     }
-    await openOverallAssessment();
+    if (!document.getElementById("student-outcome")?.disabled || !document.getElementById("student-note")?.disabled) {
+        throw new Error("Overall edits must wait until the checkpoints have been reviewed");
+    }
     if (!document.querySelector('section[aria-label="Review summary"]').innerText.includes("0 of 2 reviewed")
         || document.getElementById("correction-reason").value || document.getElementById("review-moment")
         || document.getElementById("student-note").value) {

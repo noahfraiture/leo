@@ -31,11 +31,11 @@ pub fn OverallAssessment(session_id: Uuid, run_id: Uuid) -> Element {
     };
     let basis = draft.basis;
     let stale = snapshot.assessment_edit_basis().ok().as_ref() != Some(&basis);
-    let disabled = stale
+    // Saving a checkpoint changes the version that an overall edit is based on.
+    let editing_disabled = stale
         || reviewed != count
         || entry.saving_review
         || !entry.drafts.is_empty()
-        || entry.assessment_draft_is_saved()
         || session.is_loading();
     rsx! {
         section {
@@ -77,7 +77,7 @@ pub fn OverallAssessment(session_id: Uuid, run_id: Uuid) -> Element {
                     button {
                         class: "btn btn-outline btn-sm",
                         onclick: move |_| {
-                            if let Some(entry) = state.write().selected_run_mut(session_id, run_id)
+                            if let Some(entry) = state.write().review_entry_mut(session_id, run_id)
                             {
                                 entry.assessment_edit = None;
                                 entry.review_error = None;
@@ -91,11 +91,11 @@ pub fn OverallAssessment(session_id: Uuid, run_id: Uuid) -> Element {
                     select {
                         id: "student-outcome",
                         class: "select select-bordered",
-                        disabled: entry.saving_review || stale,
+                        disabled: editing_disabled,
                         onchange: {
                             let basis = basis.clone();
                             move |event| {
-                                if let Some(entry) = state.write().selected_run_mut(session_id, run_id)
+                                if let Some(entry) = state.write().review_entry_mut(session_id, run_id)
                                 {
                                     entry
                                         .edit_assessment(
@@ -125,11 +125,11 @@ pub fn OverallAssessment(session_id: Uuid, run_id: Uuid) -> Element {
                 }
                 super::judgment::ReviewComment {
                     id: "student-note", label: "Overall comment (optional)",
-                    basis: basis.clone(), text: draft.note, disabled: entry.saving_review || stale,
+                    basis: basis.clone(), text: draft.note, disabled: editing_disabled,
                     oninput: {
                         let basis = basis.clone();
                         move |value| {
-                            if let Some(entry) = state.write().selected_run_mut(session_id, run_id) {
+                            if let Some(entry) = state.write().review_entry_mut(session_id, run_id) {
                                 entry.edit_assessment(&basis, |d| d.note = value);
                             }
                         }
@@ -138,8 +138,8 @@ pub fn OverallAssessment(session_id: Uuid, run_id: Uuid) -> Element {
                 button {
                     id: "student-save",
                     class: "btn btn-primary btn-sm mt-2",
-                    disabled,
-                    onclick: move |_| analysis::save_assessment(context, session_id, run_id, basis.clone()),
+                    disabled: editing_disabled || entry.assessment_draft_is_saved(),
+                    onclick: move |_| analysis::save_review(context, session_id, run_id, None, &basis),
                     "Save overall assessment"
                 }
             }

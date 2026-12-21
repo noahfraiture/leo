@@ -10,7 +10,7 @@ mod storage;
 pub use execution::{resume, start};
 pub use playback::{PlaybackCommand, PlaybackSource};
 pub use references::load_references;
-pub use review::{save_assessment, save_checkpoint};
+pub use review::save_review;
 pub use state::{AnalysisContext, AnalysisPageState, use_analysis_context};
 pub use storage::load_session;
 
